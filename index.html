@@ -15,7 +15,7 @@
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
-  <style>
+    <style>
   :root {
     --brand-dark: #004D2C;
     --brand-main: #1B6B46;
@@ -109,24 +109,112 @@
     font-weight: 700;
   }
 
-  /* Camera viewfinder styling */
+  /* Camera viewfinder styling (chạm trực tiếp vào khung để mở camera & chụp bên trong) */
   .camera-stage {
     position: relative;
-    background: #0F172A;
-    border-radius: 0.75rem;
+    background: radial-gradient(circle at center, #1E293B 0%, #0F172A 100%);
+    border: 2px dashed rgba(16, 185, 129, 0.55);
+    border-radius: 0.9rem;
     overflow: hidden;
     aspect-ratio: 4 / 3;
-    max-height: 300px;
+    min-height: 250px;
+    max-height: 360px;
     width: 100%;
     display: flex;
     align-items: center;
     justify-content: center;
+    cursor: pointer;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.12s ease;
+  }
+  .camera-stage:hover {
+    border-color: #10B981;
+    box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.14);
+  }
+  .camera-stage.is-live,
+  .camera-stage.is-captured {
+    border-style: solid;
+    border-color: #059669;
+    background: #020617;
   }
   .camera-stage video,
   .camera-stage img {
     width: 100%;
     height: 100%;
     object-fit: cover;
+    display: block;
+  }
+  .cam-corner {
+    position: absolute;
+    width: 22px;
+    height: 22px;
+    border-color: rgba(167, 243, 208, 0.85);
+    pointer-events: none;
+    z-index: 4;
+  }
+  .cam-corner-tl { top: 12px; left: 12px; border-top: 3px solid; border-left: 3px solid; border-top-left-radius: 6px; }
+  .cam-corner-tr { top: 12px; right: 12px; border-top: 3px solid; border-right: 3px solid; border-top-right-radius: 6px; }
+  .cam-corner-bl { bottom: 12px; left: 12px; border-bottom: 3px solid; border-left: 3px solid; border-bottom-left-radius: 6px; }
+  .cam-corner-br { bottom: 12px; right: 12px; border-bottom: 3px solid; border-right: 3px solid; border-bottom-right-radius: 6px; }
+  .cam-shutter-btn {
+    width: 62px;
+    height: 62px;
+    border-radius: 9999px;
+    border: 4px solid #FFFFFF;
+    background: rgba(255, 255, 255, 0.22);
+    padding: 4px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.45);
+    transition: transform 0.12s ease, background-color 0.15s ease;
+    cursor: pointer;
+  }
+  .cam-shutter-btn:hover {
+    background: rgba(255, 255, 255, 0.35);
+    transform: scale(1.04);
+  }
+  .cam-shutter-btn:active {
+    transform: scale(0.92);
+  }
+  .cam-shutter-inner {
+    width: 100%;
+    height: 100%;
+    border-radius: 9999px;
+    background: #FFFFFF;
+    display: block;
+    transition: background-color 0.15s ease;
+  }
+  .cam-shutter-btn:active .cam-shutter-inner {
+    background: #34D399;
+  }
+  .cam-live-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 9999px;
+    background: #EF4444;
+    box-shadow: 0 0 8px #EF4444;
+    animation: camPulse 1.2s ease-in-out infinite;
+  }
+  @keyframes camPulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.45; transform: scale(0.82); }
+  }
+  .cam-flash {
+    position: absolute;
+    inset: 0;
+    background: #FFFFFF;
+    opacity: 0;
+    pointer-events: none;
+    z-index: 20;
+  }
+  .cam-flash.active {
+    animation: camFlashAnim 0.32s ease-out;
+  }
+  @keyframes camFlashAnim {
+    0% { opacity: 0.9; }
+    100% { opacity: 0; }
   }
 
   /* Badge trạng thái đơn hàng, tồn kho, KPI */
@@ -447,6 +535,8 @@
       stream: null,
       watchId: null,
       watchTimer: null,
+      cameraMode: 'idle',
+      facingMode: 'environment',
       imageBase64: '',
       gpsLat: null,
       gpsLng: null,
@@ -1231,7 +1321,7 @@
     loadOrdersView();
   };
 
-  // Khối giao diện Camera trực tiếp + GPS vệ tinh + Bản đồ xem trước (dùng chung cho Lên đơn 1 bước & Giao đơn đặt trước)
+  // Khối giao diện Camera trực tiếp NGAY TRONG KHUNG HÌNH + GPS vệ tinh + Bản đồ xem trước
   function buildPodCameraBlockHtml(podRequired) {
     var isInsideGasIframe = !window.MINI_DMS_API_URL;
     return '<div id="pod-capture-wrapper" class="border-2 border-emerald-200 rounded-xl p-3.5 bg-emerald-50/30 space-y-3">' +
@@ -1247,21 +1337,52 @@
         '<button type="button" onclick="acquireDeliveryGps()" class="px-2.5 py-1 rounded border text-[11px] font-semibold hover:bg-slate-50">Khóa lại GPS</button>' +
       '</div>' +
       '<div id="pod-gps-map-box" class="hidden rounded-lg overflow-hidden border border-slate-200"></div>' +
-      '<div class="camera-stage" id="pod-camera-stage">' +
+      '<div class="camera-stage" id="pod-camera-stage" role="button" tabindex="0" aria-label="Chạm để mở Camera và chụp ảnh trực tiếp" onclick="onCameraStageClick(event)" onkeydown="onCameraStageKeydown(event)">' +
         '<video id="pod-video" autoplay playsinline muted class="hidden"></video>' +
         '<img id="pod-preview-img" class="hidden" alt="Ảnh hiện trường đã chụp" />' +
-        '<div id="pod-placeholder" class="text-center text-slate-300 p-4 space-y-2">' +
-          '<i data-lucide="camera" class="w-10 h-10 mx-auto text-emerald-400"></i>' +
-          '<div class="text-xs font-medium">Bấm "Mở Camera hiện trường" để chụp trực tiếp tại điểm bán</div>' +
-          '<div class="text-[10px] text-slate-400">Ảnh tự đóng dấu Tên quán + Thời gian + Tọa độ GPS</div>' +
+        '<div id="pod-cam-flash" class="cam-flash"></div>' +
+        '<div id="pod-cam-corners" class="pointer-events-none">' +
+          '<span class="cam-corner cam-corner-tl"></span><span class="cam-corner cam-corner-tr"></span>' +
+          '<span class="cam-corner cam-corner-bl"></span><span class="cam-corner cam-corner-br"></span>' +
+        '</div>' +
+        '<div id="pod-placeholder" class="text-center text-slate-200 p-5 space-y-2.5 z-10">' +
+          '<div class="w-16 h-16 mx-auto rounded-full bg-emerald-500/20 border-2 border-emerald-400/80 flex items-center justify-center shadow-lg">' +
+            '<i data-lucide="camera" class="w-8 h-8 text-emerald-300"></i>' +
+          '</div>' +
+          '<div class="text-sm font-bold text-white">Chạm vào khung này để mở Camera</div>' +
+          '<div class="text-[11px] text-slate-300">Camera sẽ hiện và chụp trực tiếp ngay bên trong khung hình</div>' +
+          '<div class="text-[10px] text-emerald-300/90 font-medium">Tự động đóng dấu Tên quán + Thời gian + Tọa độ GPS</div>' +
+        '</div>' +
+        '<div id="pod-cam-loading" class="hidden absolute inset-0 z-10 bg-slate-950/75 flex flex-col items-center justify-center gap-2 text-white text-xs font-semibold">' +
+          '<div class="spinner" style="width:24px;height:24px;border-color:rgba(255,255,255,0.25);border-top-color:#34D399"></div>' +
+          '<span>Đang mở Camera hiện trường...</span>' +
+        '</div>' +
+        '<div id="pod-cam-live-overlay" class="hidden absolute inset-0 z-10 flex flex-col justify-between p-3 pointer-events-none">' +
+          '<div class="flex items-center justify-between gap-2">' +
+            '<div class="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/60 backdrop-blur-sm text-white text-[11px] font-bold">' +
+              '<span class="cam-live-dot"></span><span>TRỰC TIẾP</span>' +
+              '<span id="pod-cam-live-gps" class="text-emerald-300 font-mono text-[10px] ml-1"></span>' +
+            '</div>' +
+            '<div class="flex items-center gap-1.5 pointer-events-auto">' +
+              '<button type="button" title="Đổi camera trước/sau" onclick="switchDeliveryCamera(event)" class="w-9 h-9 rounded-full bg-black/60 hover:bg-black/80 text-white border border-white/25 flex items-center justify-center backdrop-blur-sm transition"><i data-lucide="refresh-cw" class="w-4 h-4"></i></button>' +
+              '<button type="button" title="Tắt camera" onclick="cancelLiveDeliveryCamera(event)" class="w-9 h-9 rounded-full bg-black/60 hover:bg-red-600/90 text-white border border-white/25 flex items-center justify-center backdrop-blur-sm transition"><i data-lucide="x" class="w-4 h-4"></i></button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="flex flex-col items-center gap-2 pb-1">' +
+            '<div class="px-2.5 py-0.5 rounded-full bg-black/55 text-white/95 text-[10px] font-medium backdrop-blur-sm">Chạm khung hình hoặc bấm nút tròn để chụp</div>' +
+            '<button type="button" aria-label="Chụp ảnh giao hàng" onclick="captureLiveDeliveryPhoto(event)" class="cam-shutter-btn pointer-events-auto"><span class="cam-shutter-inner"></span></button>' +
+          '</div>' +
+        '</div>' +
+        '<div id="pod-cam-captured-overlay" class="hidden absolute inset-0 z-10 flex flex-col justify-between p-3 pointer-events-none">' +
+          '<div class="flex items-center justify-between gap-2">' +
+            '<span class="px-2.5 py-1 rounded-full bg-emerald-600/90 backdrop-blur-sm text-white text-[11px] font-bold shadow flex items-center gap-1"><i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i>Đã chụp & đóng dấu GPS</span>' +
+          '</div>' +
+          '<div class="flex justify-end">' +
+            '<button type="button" onclick="startLiveDeliveryCamera(event)" class="pointer-events-auto px-3.5 py-1.5 rounded-full bg-slate-900/80 hover:bg-slate-900 text-white border border-white/30 text-xs font-bold shadow-lg backdrop-blur-sm flex items-center gap-1.5"><i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i><span>Chụp lại</span></button>' +
+          '</div>' +
         '</div>' +
       '</div>' +
       '<canvas id="pod-canvas" class="hidden"></canvas>' +
-      '<div class="flex flex-wrap gap-2 justify-center">' +
-        '<button type="button" id="btn-open-cam" onclick="startLiveDeliveryCamera()" class="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5"><i data-lucide="video" class="w-4 h-4"></i><span>Mở Camera hiện trường</span></button>' +
-        '<button type="button" id="btn-snap-cam" onclick="captureLiveDeliveryPhoto()" class="hidden px-5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow flex items-center gap-1.5"><i data-lucide="aperture" class="w-4 h-4"></i><span>Chụp ảnh giao hàng</span></button>' +
-        '<button type="button" id="btn-retake-cam" onclick="startLiveDeliveryCamera()" class="hidden px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold flex items-center gap-1.5"><i data-lucide="rotate-ccw" class="w-4 h-4"></i><span>Chụp lại</span></button>' +
-      '</div>' +
     '</div>';
   }
 
@@ -1282,6 +1403,8 @@
         stream: null,
         watchId: null,
         watchTimer: null,
+        cameraMode: 'idle',
+        facingMode: 'environment',
         imageBase64: '',
         gpsLat: null,
         gpsLng: null,
@@ -1361,6 +1484,7 @@
     if (!isDirect) {
       stopActiveCamera();
       stopGpsWatch();
+      syncCameraStageUi(AppState.podState.imageBase64 ? 'captured' : 'idle');
     } else {
       acquireDeliveryGps();
     }
@@ -1417,7 +1541,7 @@
     var podRequired = AppState.appConfig.podRequiredForDelivery !== false;
     if (isDirect && podRequired) {
       if (!AppState.podState.imageBase64) {
-        showToast('Vui lòng bấm "Mở Camera hiện trường" và chụp ảnh giao hàng trực tiếp!', 'error');
+        showToast('Vui lòng chạm vào khung hình Camera và chụp ảnh giao hàng trực tiếp!', 'error');
         return;
       }
       if (AppState.podState.gpsLat === null || AppState.podState.gpsLng === null) {
@@ -1493,6 +1617,8 @@
       stream: null,
       watchId: null,
       watchTimer: null,
+      cameraMode: 'idle',
+      facingMode: 'environment',
       imageBase64: '',
       gpsLat: null,
       gpsLng: null,
@@ -1579,6 +1705,10 @@
       mapBox.classList.remove('hidden');
       mapBox.innerHTML = '<iframe src="' + embedUrl + '" class="w-full h-36 border-0" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>';
     }
+    var liveGpsBadge = document.getElementById('pod-cam-live-gps');
+    if (liveGpsBadge) {
+      liveGpsBadge.textContent = '• GPS ±' + fmtNum(acc) + 'm';
+    }
     refreshIcons();
   }
 
@@ -1653,47 +1783,123 @@
     }, 10000);
   };
 
-  window.startLiveDeliveryCamera = function () {
+  function syncCameraStageUi(mode) {
+    AppState.podState.cameraMode = mode;
+    var stage = document.getElementById('pod-camera-stage');
+    var video = document.getElementById('pod-video');
+    var preview = document.getElementById('pod-preview-img');
+    var placeholder = document.getElementById('pod-placeholder');
+    var loading = document.getElementById('pod-cam-loading');
+    var liveOverlay = document.getElementById('pod-cam-live-overlay');
+    var capturedOverlay = document.getElementById('pod-cam-captured-overlay');
+    var corners = document.getElementById('pod-cam-corners');
+    if (!stage) return;
+
+    stage.classList.toggle('is-live', mode === 'live' || mode === 'starting');
+    stage.classList.toggle('is-captured', mode === 'captured');
+
+    if (video) video.classList.toggle('hidden', mode !== 'live');
+    if (preview) preview.classList.toggle('hidden', mode !== 'captured');
+    if (placeholder) placeholder.classList.toggle('hidden', mode !== 'idle');
+    if (loading) loading.classList.toggle('hidden', mode !== 'starting');
+    if (liveOverlay) liveOverlay.classList.toggle('hidden', mode !== 'live');
+    if (capturedOverlay) capturedOverlay.classList.toggle('hidden', mode !== 'captured');
+    if (corners) corners.classList.toggle('hidden', mode === 'captured');
+
+    var liveGpsBadge = document.getElementById('pod-cam-live-gps');
+    if (liveGpsBadge && AppState.podState.gpsAccuracy !== null) {
+      liveGpsBadge.textContent = '• GPS ±' + fmtNum(AppState.podState.gpsAccuracy) + 'm';
+    }
+  }
+
+  // Chạm trực tiếp vào khung hình: nếu đang chờ -> mở camera, nếu đang live -> chụp luôn, nếu đã chụp -> mở camera chụp lại
+  window.onCameraStageClick = function (e) {
+    var mode = AppState.podState.cameraMode || 'idle';
+    if (mode === 'starting') return;
+    if (mode === 'live') {
+      captureLiveDeliveryPhoto(e);
+      return;
+    }
+    startLiveDeliveryCamera(e);
+  };
+
+  window.onCameraStageKeydown = function (e) {
+    if (!e) return;
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      window.onCameraStageClick(e);
+    }
+  };
+
+  window.switchDeliveryCamera = function (e) {
+    if (e && e.stopPropagation) e.stopPropagation();
+    AppState.podState.facingMode = (AppState.podState.facingMode === 'user') ? 'environment' : 'user';
+    startLiveDeliveryCamera(e);
+  };
+
+  window.cancelLiveDeliveryCamera = function (e) {
+    if (e && e.stopPropagation) e.stopPropagation();
     stopActiveCamera();
-    AppState.podState.imageBase64 = '';
+    var video = document.getElementById('pod-video');
+    if (video) video.srcObject = null;
+    syncCameraStageUi(AppState.podState.imageBase64 ? 'captured' : 'idle');
+  };
+
+  window.startLiveDeliveryCamera = function (e) {
+    if (e && e.stopPropagation) e.stopPropagation();
+    if (AppState.podState.cameraMode === 'starting') return;
+
+    stopActiveCamera();
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       showToast('Trình duyệt không cho mở Camera trực tiếp ở môi trường này. Hãy mở bản App PWA HTTPS (' + PWA_PUBLIC_URL + ').', 'error');
       return;
     }
 
     var video = document.getElementById('pod-video');
-    var preview = document.getElementById('pod-preview-img');
-    var placeholder = document.getElementById('pod-placeholder');
-    var btnOpen = document.getElementById('btn-open-cam');
-    var btnSnap = document.getElementById('btn-snap-cam');
-    var btnRetake = document.getElementById('btn-retake-cam');
+    if (!video) return;
 
-    navigator.mediaDevices.getUserMedia({
-      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 960 } },
+    syncCameraStageUi('starting');
+
+    var desiredFacing = AppState.podState.facingMode || 'environment';
+    var openStream = function (constraints) {
+      return navigator.mediaDevices.getUserMedia(constraints);
+    };
+
+    openStream({
+      video: { facingMode: { ideal: desiredFacing }, width: { ideal: 1280 }, height: { ideal: 960 } },
       audio: false
+    }).catch(function () {
+      // Fallback nếu thiết bị desktop/laptop không hỗ trợ constraints facingMode
+      return openStream({ video: true, audio: false });
     }).then(function (stream) {
+      // Phòng trường hợp người dùng đã đóng modal trong lúc chờ cấp quyền camera
+      if (!document.getElementById('pod-video')) {
+        try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (err) {}
+        return;
+      }
       AppState.podState.stream = stream;
       video.srcObject = stream;
-      video.classList.remove('hidden');
-      preview.classList.add('hidden');
-      placeholder.classList.add('hidden');
-      btnOpen.classList.add('hidden');
-      btnRetake.classList.add('hidden');
-      btnSnap.classList.remove('hidden');
+      var playPromise = video.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.catch(function () {});
+      }
+      syncCameraStageUi('live');
+      refreshIcons();
     }).catch(function (err) {
+      syncCameraStageUi(AppState.podState.imageBase64 ? 'captured' : 'idle');
       showToast('Không thể mở Camera: ' + (err && err.message ? err.message : 'Bị từ chối quyền Camera'), 'error');
     });
   };
 
-  window.captureLiveDeliveryPhoto = function () {
+  window.captureLiveDeliveryPhoto = function (e) {
+    if (e && e.stopPropagation) e.stopPropagation();
     var video = document.getElementById('pod-video');
     var canvas = document.getElementById('pod-canvas');
     var preview = document.getElementById('pod-preview-img');
-    var btnSnap = document.getElementById('btn-snap-cam');
-    var btnRetake = document.getElementById('btn-retake-cam');
+    var flash = document.getElementById('pod-cam-flash');
 
     if (!video || !video.videoWidth) {
-      showToast('Camera chưa sẵn sàng, vui lòng chờ 1 giây rồi bấm Chụp lại.', 'warning');
+      showToast('Camera chưa sẵn sàng, vui lòng chờ 1 giây rồi chạm chụp lại.', 'warning');
       return;
     }
 
@@ -1728,11 +1934,17 @@
     AppState.podState.imageBase64 = dataUrl;
 
     stopActiveCamera();
-    video.classList.add('hidden');
+    video.srcObject = null;
     preview.src = dataUrl;
-    preview.classList.remove('hidden');
-    btnSnap.classList.add('hidden');
-    btnRetake.classList.remove('hidden');
+
+    if (flash) {
+      flash.classList.remove('active');
+      void flash.offsetWidth;
+      flash.classList.add('active');
+    }
+
+    syncCameraStageUi('captured');
+    refreshIcons();
     showToast('Đã chụp ảnh hiện trường & đóng dấu GPS!', 'success');
   };
 
@@ -1757,11 +1969,11 @@
     var podRequired = AppState.appConfig.podRequiredForDelivery !== false;
     if (podRequired) {
       if (!AppState.podState.imageBase64) {
-        showToast('Bắt buộc mở Camera và chụp ảnh trực tiếp tại hiện trường trước khi xác nhận giao!', 'error');
+        showToast('Bắt buộc chạm vào khung hình Camera và chụp ảnh trực tiếp tại hiện trường trước khi xác nhận giao!', 'error');
         return;
       }
       if (AppState.podState.gpsLat === null || AppState.podState.gpsLng === null) {
-        showToast('Chưa lấy được tọa độ GPS. Hãy bật Định vị (Location) rồi bấm "Lấy lại GPS".', 'error');
+        showToast('Chưa lấy được tọa độ GPS. Hãy bật Định vị (Location) rồi bấm "Khóa lại GPS".', 'error');
         return;
       }
     }
