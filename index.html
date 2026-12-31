@@ -643,6 +643,7 @@
   'use strict';
 
   var STORAGE_TOKEN_KEY = 'mini_dms_se6_token_v2';
+  var STORAGE_BOOT_KEY = 'mini_dms_se6_boot_v25';
   var PWA_PUBLIC_URL = 'https://mrtodd1905.github.io/mini-dms-se6/';
 
   var AppState = {
@@ -1045,17 +1046,67 @@
   // ==========================================================================
   // KHỞI ĐỘNG & ĐĂNG NHẬP
   // ==========================================================================
+  function saveBootSnapshot(user, appConfig, dashboard) {
+    try {
+      if (!user) return;
+      localStorage.setItem(STORAGE_BOOT_KEY, JSON.stringify({
+        savedAt: Date.now(),
+        user: user,
+        appConfig: appConfig || {},
+        dashboard: dashboard || null
+      }));
+    } catch (e) {}
+  }
+
+  function loadBootSnapshot() {
+    try {
+      var raw = localStorage.getItem(STORAGE_BOOT_KEY);
+      if (!raw) return null;
+      var parsed = JSON.parse(raw);
+      if (!parsed || !parsed.user || (Date.now() - Number(parsed.savedAt || 0) > 86400000)) return null;
+      return parsed;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function clearBootSnapshot() {
+    try { localStorage.removeItem(STORAGE_BOOT_KEY); } catch (e) {}
+  }
+
   function initApp() {
     bindLoginForm();
 
     if (AppState.token) {
-      // Gộp auth.me + dashboard.get vào ĐÚNG 1 lượt gọi HTTP thay vì 3 lượt nối tiếp
+      // Khởi động tức thì (< 50ms) từ bản chụp gần nhất trên máy, sau đó đồng bộ ngầm 1 lượt batch duy nhất
+      var snap = loadBootSnapshot();
+      var hasInstantBoot = Boolean(snap && snap.user && snap.dashboard);
+      if (hasInstantBoot) {
+        onAuthenticated(snap.user, snap.appConfig, snap.dashboard);
+      }
       callBatch([
         { action: 'auth.me', data: {} },
         { action: 'dashboard.get', data: { monthKey: AppState.monthKey, year: 2027 } }
-      ], { loadingText: 'Đang mở hệ thống SE Zone 6...' })
+      ], {
+        loadingText: 'Đang mở hệ thống SE Zone 6...',
+        syncIndicator: hasInstantBoot
+      })
         .then(function (res) {
-          onAuthenticated(res[0].user, res[0].appConfig, res[1]);
+          saveBootSnapshot(res[0].user, res[0].appConfig, res[1]);
+          if (hasInstantBoot) {
+            AppState.user = res[0].user;
+            AppState.appConfig = res[0].appConfig || {};
+            AppState.cache.dashboard = res[1];
+            if (AppState.currentView === 'dashboard') {
+              destroyCharts();
+              syncMonthSelector(res[1].availableMonths || (res[1].sellOutSummary && res[1].sellOutSummary.availableMonths));
+              if (res[1].roleView === 'SP') renderSpDashboard(res[1]);
+              else renderManagementDashboard(res[1]);
+              refreshIcons();
+            }
+          } else {
+            onAuthenticated(res[0].user, res[0].appConfig, res[1]);
+          }
         })
         .catch(function () { clearSessionAndShowLogin(); });
     } else {
@@ -1083,6 +1134,7 @@
           .then(function (res) {
             AppState.token = res.token;
             localStorage.setItem(STORAGE_TOKEN_KEY, res.token);
+            saveBootSnapshot(res.user, res.appConfig, res.initialDashboard || null);
             onAuthenticated(res.user, res.appConfig, res.initialDashboard || null);
             showToast('Chào mừng ' + res.user.fullName + ' (' + res.user.role + ')', 'success');
           })
@@ -1214,6 +1266,7 @@
       orderOutlets: null, orderOutletsAt: 0, skuReport: null, reorderReport: null, sysConfig: null
     };
     localStorage.removeItem(STORAGE_TOKEN_KEY);
+    clearBootSnapshot();
     document.getElementById('app-shell').classList.add('hidden');
     document.getElementById('login-screen').classList.remove('hidden');
     loadDemoAccountsHint();
@@ -1343,6 +1396,7 @@
     })
       .then(function (data) {
         AppState.cache.dashboard = data;
+        saveBootSnapshot(AppState.user, AppState.appConfig, data);
         if (seq !== AppState.navSeq || AppState.currentView !== 'dashboard') return;
         destroyCharts();
         syncMonthSelector(data.availableMonths || (data.sellOutSummary && data.sellOutSummary.availableMonths));
