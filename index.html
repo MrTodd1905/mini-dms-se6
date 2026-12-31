@@ -2,8 +2,11 @@
 <html lang="vi">
 <head>
   <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#004D2C" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="mobile-web-app-capable" content="yes" />
   <link rel="manifest" href="./manifest.json" />
   <script src="./config.js"></script>
 
@@ -28,11 +31,29 @@
     -webkit-tap-highlight-color: transparent;
   }
 
-  body {
+  html, body {
     font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     background-color: var(--surface-bg);
     color: #0F172A;
     margin: 0;
+    overflow-x: hidden;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body.modal-open {
+    overflow: hidden;
+  }
+
+  button, a, label, select, input, textarea {
+    touch-action: manipulation;
+  }
+
+  .no-scrollbar {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
   }
 
   /* Thanh cuộn bảng mượt trên desktop & mobile */
@@ -77,39 +98,62 @@
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
   }
 
-  /* Mobile bottom navigation */
+  /* Mobile & Tablet bottom navigation */
   .mobile-bottom-nav {
     position: fixed;
     bottom: 0;
     left: 0;
     right: 0;
     z-index: 40;
-    background: #FFFFFF;
+    background: rgba(255, 255, 255, 0.96);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
     border-top: 1px solid #E2E8F0;
-    box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.06);
-    padding-bottom: env(safe-area-inset-bottom, 0px);
+    box-shadow: 0 -4px 18px rgba(15, 23, 42, 0.07);
+    padding: 0.25rem 0.35rem calc(0.25rem + env(safe-area-inset-bottom, 0px));
+    gap: 0.15rem;
+    -webkit-overflow-scrolling: touch;
   }
   .mobile-nav-btn {
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 2px;
-    padding: 0.5rem 0.5rem;
+    gap: 3px;
+    padding: 0.45rem 0.55rem;
+    border-radius: 0.65rem;
     font-size: 10.5px;
     font-weight: 500;
     color: #64748B;
     background: transparent;
     border: none;
-    flex: 1 0 64px;
-    min-width: 64px;
+    flex: 1 0 68px;
+    min-width: 68px;
+    min-height: 52px;
+    transition: background-color 0.16s ease, color 0.16s ease, transform 0.1s ease;
+  }
+  .mobile-nav-btn:active {
+    transform: scale(0.95);
   }
   .mobile-nav-btn.active {
     color: #004D2C;
+    background: #E6F2EC;
     font-weight: 700;
   }
+  @media (min-width: 640px) and (max-width: 1023px) {
+    .mobile-bottom-nav {
+      justify-content: space-around;
+      padding-left: 1rem;
+      padding-right: 1rem;
+    }
+    .mobile-nav-btn {
+      flex: 1 1 0;
+      font-size: 11.5px;
+      min-height: 56px;
+    }
+  }
 
-  /* Camera viewfinder styling (chạm trực tiếp vào khung để mở camera & chụp bên trong) */
+  /* Camera viewfinder styling (hiển thị 100% toàn bộ khung hình, hỗ trợ phóng toàn màn hình) */
   .camera-stage {
     position: relative;
     background: radial-gradient(circle at center, #1E293B 0%, #0F172A 100%);
@@ -117,8 +161,8 @@
     border-radius: 0.9rem;
     overflow: hidden;
     aspect-ratio: 4 / 3;
-    min-height: 250px;
-    max-height: 360px;
+    min-height: 240px;
+    max-height: 56dvh;
     width: 100%;
     display: flex;
     align-items: center;
@@ -126,7 +170,7 @@
     cursor: pointer;
     user-select: none;
     -webkit-tap-highlight-color: transparent;
-    transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.12s ease;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
   }
   .camera-stage:hover {
     border-color: #10B981;
@@ -138,12 +182,42 @@
     border-color: #059669;
     background: #020617;
   }
+  /* Quan trọng: dùng position absolute + object-fit contain để hiển thị 100% toàn khung hình, không cắt xén & không bao giờ chia đôi màn hình */
   .camera-stage video,
   .camera-stage img {
+    position: absolute;
+    inset: 0;
     width: 100%;
     height: 100%;
-    object-fit: cover;
-    display: block;
+    object-fit: contain;
+    background: #020617;
+  }
+  /* Bảo đảm class .hidden luôn thắng độ ưu tiên trên video & img */
+  .camera-stage .hidden,
+  .camera-stage video.hidden,
+  .camera-stage img.hidden {
+    display: none !important;
+  }
+  /* Chế độ Camera toàn màn hình trên điện thoại & tablet */
+  .camera-stage.is-fullscreen {
+    position: fixed !important;
+    inset: 0 !important;
+    z-index: 95 !important;
+    width: 100vw !important;
+    height: 100dvh !important;
+    max-height: 100dvh !important;
+    min-height: 100dvh !important;
+    aspect-ratio: auto !important;
+    border-radius: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+    background: #000000 !important;
+  }
+  .camera-stage.is-fullscreen #pod-cam-live-overlay {
+    padding-top: calc(1rem + env(safe-area-inset-top, 0px));
+    padding-bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px));
+    padding-left: calc(1rem + env(safe-area-inset-left, 0px));
+    padding-right: calc(1rem + env(safe-area-inset-right, 0px));
   }
   .cam-corner {
     position: absolute;
@@ -251,7 +325,7 @@
     box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
   }
 
-  /* Modal backdrop */
+  /* Modal backdrop (bottom-sheet trên điện thoại, căn giữa trên tablet/desktop) */
   .modal-backdrop {
     position: fixed;
     inset: 0;
@@ -262,6 +336,61 @@
     align-items: center;
     justify-content: center;
     padding: 1rem;
+  }
+  @media (max-width: 639px) {
+    .modal-backdrop {
+      align-items: flex-end;
+      padding: 0;
+    }
+    #modal-dialog {
+      border-bottom-left-radius: 0 !important;
+      border-bottom-right-radius: 0 !important;
+      max-height: 94dvh !important;
+      padding-bottom: env(safe-area-inset-bottom, 0px);
+    }
+    .camera-stage {
+      min-height: 220px;
+      max-height: 52dvh;
+    }
+  }
+
+  /* Thanh nút hành động dính đáy modal giúp bấm Xác nhận cực tiện trên điện thoại/tablet */
+  .modal-sticky-footer {
+    position: sticky;
+    bottom: -1px;
+    z-index: 15;
+    background: rgba(255, 255, 255, 0.96);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    border-top: 1px solid #E2E8F0;
+    margin: 0.75rem -0.875rem -0.875rem;
+    padding: 0.75rem 0.875rem calc(0.75rem + env(safe-area-inset-bottom, 0px));
+  }
+  @media (min-width: 640px) {
+    .modal-sticky-footer {
+      margin: 1rem -1.25rem -1.25rem;
+      padding: 0.85rem 1.25rem;
+    }
+  }
+
+  /* Chống iOS Safari tự zoom phóng to màn hình khi bấm nhập liệu trên điện thoại/tablet */
+  @media (max-width: 1023px) {
+    #modal-body input[type="text"],
+    #modal-body input[type="number"],
+    #modal-body input[type="password"],
+    #modal-body input[type="date"],
+    #modal-body select,
+    #modal-body textarea,
+    #view-container input[type="text"],
+    #view-container input[type="number"],
+    #view-container select {
+      font-size: 16px;
+      min-height: 40px;
+    }
+    #modal-body button[type="submit"],
+    #modal-body button[type="button"].btn-touch {
+      min-height: 42px;
+    }
   }
 
   /* Toast notification */
@@ -286,11 +415,21 @@
     to { transform: rotate(360deg); }
   }
 
-  /* Chart canvas wrapper */
+  /* Chart canvas wrapper (co giãn mượt theo điện thoại / tablet / desktop) */
   .chart-box {
     position: relative;
-    height: 270px;
+    height: 225px;
     width: 100%;
+  }
+  @media (min-width: 640px) {
+    .chart-box {
+      height: 260px;
+    }
+  }
+  @media (min-width: 1024px) {
+    .chart-box {
+      height: 280px;
+    }
   }
 
   /* Print optimization */
@@ -437,50 +576,53 @@
     </aside>
 
     <!-- MAIN CONTENT AREA -->
-    <div class="flex-1 lg:pl-64 flex flex-col min-h-screen pb-20 lg:pb-6">
-      <header class="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-slate-200 px-4 lg:px-6 py-3 flex items-center justify-between gap-3">
+    <div class="flex-1 lg:pl-64 flex flex-col min-h-[100dvh] pb-20 lg:pb-6">
+      <header class="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-slate-200 px-3.5 sm:px-5 lg:px-6 py-2.5 sm:py-3 flex items-center justify-between gap-2.5">
         <div class="min-w-0">
-          <h2 id="page-title" class="text-base lg:text-lg font-bold text-slate-900 truncate">Tổng quan vận hành</h2>
-          <p id="page-subtitle" class="text-xs text-slate-500 truncate">SE Zone 6 • Giám sát Đặng Hải Châu</p>
+          <div class="flex items-center gap-2 min-w-0">
+            <h2 id="page-title" class="text-sm sm:text-base lg:text-lg font-bold text-slate-900 truncate">Tổng quan vận hành</h2>
+            <span id="mobile-header-role" class="lg:hidden badge badge-role-supervisor shrink-0" style="font-size:10px;padding:1px 6px">—</span>
+          </div>
+          <p id="page-subtitle" class="text-[11px] sm:text-xs text-slate-500 truncate">SE Zone 6 • Giám sát Đặng Hải Châu</p>
         </div>
 
-        <div class="flex items-center gap-2 shrink-0 no-print">
+        <div class="flex items-center gap-1.5 sm:gap-2 shrink-0 no-print">
           <select id="global-month-select" onchange="onGlobalMonthChange(this.value)"
-            class="text-xs font-semibold border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-600">
+            class="text-xs font-semibold border border-slate-300 rounded-lg px-2 sm:px-2.5 py-2 bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-600">
             <option value="01/2027">Tháng 01/2027</option>
             <option value="02/2027">Tháng 02/2027</option>
             <option value="03/2027">Tháng 03/2027</option>
           </select>
 
           <button type="button" onclick="refreshCurrentView()" title="Làm mới dữ liệu"
-            class="p-2 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-600 transition">
+            class="w-9 h-9 sm:w-10 sm:h-10 rounded-lg border border-slate-200 hover:bg-slate-100 active:scale-95 text-slate-600 transition flex items-center justify-center">
             <i data-lucide="refresh-cw" class="w-4 h-4"></i>
           </button>
 
           <button type="button" onclick="handleLogout()" title="Đăng xuất"
-            class="lg:hidden p-2 rounded-lg border border-red-200 bg-red-50 text-red-600">
+            class="lg:hidden w-9 h-9 sm:w-10 sm:h-10 rounded-lg border border-red-200 bg-red-50 active:scale-95 text-red-600 flex items-center justify-center">
             <i data-lucide="log-out" class="w-4 h-4"></i>
           </button>
         </div>
       </header>
 
-      <main id="view-container" class="flex-1 p-4 lg:p-6 max-w-[1440px] w-full mx-auto space-y-5"></main>
+      <main id="view-container" class="flex-1 p-3 sm:p-4 lg:p-6 max-w-[1440px] w-full mx-auto space-y-4 sm:space-y-5"></main>
     </div>
 
-    <!-- MOBILE BOTTOM NAV (hỗ trợ cuộn ngang mượt khi có nhiều tab) -->
-    <nav id="mobile-nav" class="mobile-bottom-nav lg:hidden flex items-stretch overflow-x-auto no-print"></nav>
+    <!-- MOBILE & TABLET BOTTOM NAV (cuộn ngang ẩn thanh trượt mượt trên điện thoại, căn đều trên tablet) -->
+    <nav id="mobile-nav" class="mobile-bottom-nav lg:hidden flex items-stretch overflow-x-auto no-scrollbar no-print"></nav>
   </div>
 
-  <!-- MODAL CHUNG -->
+  <!-- MODAL CHUNG (Bottom-sheet mượt trên điện thoại, hộp thoại giữa màn hình trên tablet/desktop) -->
   <div id="modal-root" class="hidden modal-backdrop no-print" onclick="if(event.target === this) closeModal()">
-    <div id="modal-dialog" class="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden border border-slate-200">
-      <div class="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between bg-slate-50">
-        <h3 id="modal-title" class="text-base font-bold text-slate-900">Modal</h3>
-        <button type="button" onclick="closeModal()" class="p-1 rounded-lg hover:bg-slate-200 text-slate-500">
+    <div id="modal-dialog" class="bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl w-full max-w-2xl max-h-[94dvh] sm:max-h-[92dvh] flex flex-col overflow-hidden border border-slate-200">
+      <div class="px-4 sm:px-5 py-3 sm:py-3.5 border-b border-slate-200 flex items-center justify-between gap-2 bg-slate-50 shrink-0">
+        <h3 id="modal-title" class="text-sm sm:text-base font-bold text-slate-900 truncate">Modal</h3>
+        <button type="button" onclick="closeModal()" aria-label="Đóng" class="w-9 h-9 rounded-lg hover:bg-slate-200 active:bg-slate-300 text-slate-500 flex items-center justify-center shrink-0">
           <i data-lucide="x" class="w-5 h-5"></i>
         </button>
       </div>
-      <div id="modal-body" class="p-5 overflow-y-auto flex-1"></div>
+      <div id="modal-body" class="p-3.5 sm:p-5 overflow-y-auto overscroll-contain flex-1"></div>
     </div>
   </div>
 
@@ -538,6 +680,7 @@
       watchTimer: null,
       cameraMode: 'idle',
       facingMode: 'environment',
+      isFullscreen: false,
       imageBase64: '',
       gpsLat: null,
       gpsLng: null,
@@ -824,12 +967,14 @@
     stopActiveCamera();
     stopGpsWatch();
     stopDeliveryClock();
+    if (AppState.podState) AppState.podState.isFullscreen = false;
     var root = document.getElementById('modal-root');
     var dlg = document.getElementById('modal-dialog');
     document.getElementById('modal-title').textContent = title;
     document.getElementById('modal-body').innerHTML = bodyHtml;
-    dlg.className = 'bg-white rounded-2xl shadow-2xl w-full ' + (maxWidthClass || 'max-w-2xl') + ' max-h-[92vh] flex flex-col overflow-hidden border border-slate-200';
+    dlg.className = 'bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl w-full ' + (maxWidthClass || 'max-w-2xl') + ' max-h-[94dvh] sm:max-h-[92dvh] flex flex-col overflow-hidden border border-slate-200';
     root.classList.remove('hidden');
+    document.body.classList.add('modal-open');
     refreshIcons();
   };
 
@@ -837,8 +982,10 @@
     stopActiveCamera();
     stopGpsWatch();
     stopDeliveryClock();
+    if (AppState.podState) AppState.podState.isFullscreen = false;
     document.getElementById('modal-root').classList.add('hidden');
     document.getElementById('modal-body').innerHTML = '';
+    document.body.classList.remove('modal-open');
   };
 
   // ==========================================================================
@@ -941,6 +1088,11 @@
     var roleEl = document.getElementById('sidebar-user-role');
     roleEl.textContent = user.role;
     roleEl.className = 'badge ' + roleBadgeClass(user.role);
+    var mobRoleEl = document.getElementById('mobile-header-role');
+    if (mobRoleEl) {
+      mobRoleEl.textContent = user.role;
+      mobRoleEl.className = 'lg:hidden badge ' + roleBadgeClass(user.role) + ' shrink-0';
+    }
     document.getElementById('sidebar-user-route').textContent =
       user.role === 'SALES' ? (user.routeCode + ' (' + user.channel + ')') :
       user.role === 'SP' ? ((user.assignedOutlets || []).map(function (o) { return o.display_name; }).join(' + ')) :
@@ -1267,20 +1419,20 @@
 
   function renderOrdersView() {
     var statuses = [['', 'Tất cả'], ['DELIVERED', 'Đã giao đủ'], ['PARTIAL_DELIVERED', 'Giao 1 phần'], ['PENDING', 'Chờ chụp ảnh giao'], ['CANCELLED', 'Đã hủy']];
-    var html = '<div class="card p-4 space-y-3">' +
-      '<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">' +
-        '<div class="relative flex-1 max-w-md">' +
+    var html = '<div class="card p-3.5 sm:p-4 space-y-3">' +
+      '<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">' +
+        '<div class="relative flex-1 sm:max-w-md">' +
           '<i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>' +
           '<input id="order-search-input" type="text" value="' + escHtml(AppState.orderSearch) + '" placeholder="Tìm mã đơn, mã điểm bán, tên quán, tên Sales..." onkeydown="if(event.key===\'Enter\') applyOrderSearch()" class="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600" />' +
         '</div>' +
         '<div class="flex items-center gap-2">' +
-          '<button type="button" onclick="applyOrderSearch()" class="px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold hover:bg-slate-50">Lọc</button>' +
-          '<button type="button" onclick="openCreateOrderModal()" class="px-4 py-2 rounded-lg bg-[#004D2C] hover:bg-[#1B6B46] text-white text-xs font-bold shadow flex items-center gap-1.5"><i data-lucide="camera" class="w-4 h-4"></i><span>Lên Đơn & Chụp Ảnh</span></button>' +
+          '<button type="button" onclick="applyOrderSearch()" class="px-3.5 py-2.5 sm:py-2 rounded-lg border border-slate-300 text-xs font-semibold hover:bg-slate-50 active:scale-95">Lọc</button>' +
+          '<button type="button" onclick="openCreateOrderModal()" class="flex-1 sm:flex-initial justify-center px-4 py-2.5 sm:py-2 rounded-lg bg-[#004D2C] hover:bg-[#1B6B46] active:scale-[0.98] text-white text-xs font-bold shadow flex items-center gap-1.5"><i data-lucide="camera" class="w-4 h-4"></i><span>Lên Đơn & Chụp Ảnh</span></button>' +
         '</div>' +
       '</div>' +
-      '<div class="flex flex-wrap gap-1.5">' + statuses.map(function (st) {
+      '<div class="flex flex-nowrap sm:flex-wrap gap-1.5 overflow-x-auto no-scrollbar pb-0.5">' + statuses.map(function (st) {
         var active = AppState.orderFilterStatus === st[0] ? 'bg-[#004D2C] text-white border-[#004D2C]' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50';
-        return '<button type="button" onclick="setOrderStatusFilter(\'' + st[0] + '\')" class="px-3 py-1 rounded-full border text-xs font-semibold transition ' + active + '">' + st[1] + '</button>';
+        return '<button type="button" onclick="setOrderStatusFilter(\'' + st[0] + '\')" class="shrink-0 px-3 py-1.5 rounded-full border text-xs font-semibold transition ' + active + '">' + st[1] + '</button>';
       }).join('') + '</div>' +
     '</div>';
 
@@ -1291,6 +1443,7 @@
   function renderOrdersTableHtml(orders, compact) {
     if (!orders || !orders.length) return '<div class="p-8 text-center text-sm text-slate-500">Không có đơn hàng nào khớp bộ lọc.</div>';
     var perms = AppState.user.permissions;
+    var mobileCardsHtml = '';
     var rowsHtml = orders.map(function (o) {
       var itemsSummary = (o.items || []).map(function (it) {
         var delTxt = (o.status === 'DELIVERED' || o.status === 'PARTIAL_DELIVERED')
@@ -1301,19 +1454,19 @@
       var podBadges = '';
       if (o.podImageUrl) {
         podBadges += '<button type="button" onclick="openPodPreviewModal(\'' + escHtml(o.orderId) + '\',\'' + escHtml(o.outletName) + '\',\'' + escHtml(o.podThumbnailUrl || o.podImageUrl) + '\',\'' + escHtml(o.podImageUrl) + '\',\'' + escHtml(o.mapsUrl || '') + '\',\'' + escHtml(o.gpsLat) + '\',\'' + escHtml(o.gpsLng) + '\',\'' + escHtml(o.deliveredAt || o.createdAt || o.orderDate) + '\')" ' +
-          'class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-semibold hover:bg-emerald-100"><i data-lucide="camera" class="w-3 h-3"></i>Ảnh POD</button>';
+          'class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-semibold hover:bg-emerald-100"><i data-lucide="camera" class="w-3.5 h-3.5"></i>Ảnh POD</button>';
       }
       if (o.mapsUrl) {
         podBadges += '<a href="' + escHtml(o.mapsUrl) + '" target="_blank" rel="noopener noreferrer" ' +
-          'class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-50 border border-blue-200 text-blue-800 text-[10px] font-semibold hover:bg-blue-100"><i data-lucide="map-pin" class="w-3 h-3"></i>Google Maps</a>';
+          'class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-50 border border-blue-200 text-blue-800 text-[11px] font-semibold hover:bg-blue-100"><i data-lucide="map-pin" class="w-3.5 h-3.5"></i>Google Maps</a>';
       }
 
       var actions = '';
       if ((o.status === 'PENDING' || o.status === 'APPROVED') && perms.canConfirmDelivery) {
-        actions += '<button type="button" onclick="openDeliveryModal(\'' + escHtml(o.orderId) + '\')" class="px-2.5 py-1 rounded bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-semibold flex items-center gap-1"><i data-lucide="camera" class="w-3 h-3"></i>Chụp ảnh & Giao</button>';
+        actions += '<button type="button" onclick="openDeliveryModal(\'' + escHtml(o.orderId) + '\')" class="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold flex items-center gap-1"><i data-lucide="camera" class="w-3.5 h-3.5"></i>Chụp ảnh & Giao</button>';
       }
       if ((o.status === 'PENDING' && perms.canCancelOrder) || (o.status === 'APPROVED' && perms.canApproveOrder)) {
-        actions += '<button type="button" onclick="openCancelOrderModal(\'' + escHtml(o.orderId) + '\')" class="px-2 py-1 rounded bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-[11px] font-semibold">Hủy</button>';
+        actions += '<button type="button" onclick="openCancelOrderModal(\'' + escHtml(o.orderId) + '\')" class="px-2.5 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-semibold">Hủy</button>';
       }
       if (!actions) actions = '<span class="text-[11px] text-slate-400">Hoàn tất</span>';
 
@@ -1322,6 +1475,36 @@
         : (o.createdAt
           ? ('<span class="text-slate-500">Tạo:</span> ' + escHtml(fmtDateTimeVn(o.createdAt)))
           : escHtml(fmtDateTimeVn(o.orderDate)));
+
+      mobileCardsHtml += '<div class="p-3.5 space-y-2.5 bg-white">' +
+        '<div class="flex items-start justify-between gap-2">' +
+          '<div class="min-w-0">' +
+            '<div class="font-bold text-xs text-slate-900">' + escHtml(o.orderId) + ' <span class="text-[10px] font-semibold text-slate-500">(' + escHtml(o.weekCode) + ')</span></div>' +
+            '<div class="text-[11px] text-slate-600 font-mono mt-0.5">' + timeDisplay + '</div>' +
+          '</div>' +
+          '<div class="shrink-0">' + statusBadgeHtml(o.status) + '</div>' +
+        '</div>' +
+        '<div class="p-2.5 rounded-xl bg-slate-50 border border-slate-100 space-y-1">' +
+          '<div class="font-semibold text-xs text-slate-900">' + escHtml(o.outletName) + '</div>' +
+          '<div class="text-[11px] text-slate-500 flex flex-wrap items-center gap-1.5">' +
+            '<span>Code: ' + escHtml(o.outletCode) + '</span>' +
+            '<span class="badge ' + (o.channel === 'ON' ? 'badge-on' : 'badge-off') + '" style="font-size:10px;padding:1px 5px">' + escHtml(o.channel) + '</span>' +
+            '<span>' + escHtml(o.routeCode) + '</span>' +
+            '<span>• ' + escHtml(o.salesName) + '</span>' +
+          '</div>' +
+        '</div>' +
+        '<div class="flex items-start justify-between gap-2">' +
+          '<div class="space-y-0.5">' + itemsSummary + '</div>' +
+          '<div class="text-right shrink-0"><div class="text-xs font-extrabold text-slate-900">' + fmtNum(o.totalDeliveredCases || o.totalOrderedCases) + ' / ' + fmtNum(o.totalOrderedCases) + ' th</div><div class="text-[11px] text-emerald-800 font-semibold">' + fmtVnd(o.deliveredAmountVnd || o.totalAmountVnd) + '</div></div>' +
+        '</div>' +
+        (o.cancelReason ? '<div class="text-[11px] text-red-600 bg-red-50 px-2.5 py-1 rounded-lg">Lý do hủy: ' + escHtml(o.cancelReason) + '</div>' : '') +
+        ((podBadges || (!compact && actions))
+          ? '<div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">' +
+              '<div class="flex flex-wrap gap-1.5">' + podBadges + '</div>' +
+              (!compact ? '<div class="flex flex-wrap gap-1.5 ml-auto">' + actions + '</div>' : '') +
+            '</div>'
+          : '') +
+      '</div>';
 
       return '<tr class="border-t border-slate-100 hover:bg-slate-50/70">' +
         '<td class="px-3.5 py-2.5 align-top"><div class="font-bold text-xs text-slate-900">' + escHtml(o.orderId) + ' <span class="text-[10px] font-semibold text-slate-500">(' + escHtml(o.weekCode) + ')</span></div><div class="text-[11px] text-slate-600 font-mono mt-0.5">' + timeDisplay + '</div></td>' +
@@ -1337,7 +1520,8 @@
       '</tr>';
     }).join('');
 
-    return '<div class="table-scroll"><table class="w-full text-left border-collapse">' +
+    return '<div class="md:hidden divide-y divide-slate-200">' + mobileCardsHtml + '</div>' +
+      '<div class="hidden md:block table-scroll"><table class="w-full text-left border-collapse">' +
       '<thead class="bg-slate-50 text-[11px] uppercase tracking-wider text-slate-500 border-b border-slate-200"><tr>' +
         '<th class="px-3.5 py-2.5">Mã đơn / Thời điểm</th><th class="px-3.5 py-2.5">Điểm bán</th><th class="px-3.5 py-2.5">Sales</th><th class="px-3.5 py-2.5">Chi tiết SKU</th><th class="px-3.5 py-2.5 text-right">Giao / Đặt</th><th class="px-3.5 py-2.5 text-center">Trạng thái / POD & GPS</th>' +
         (!compact ? '<th class="px-3.5 py-2.5 text-right">Thao tác</th>' : '') +
@@ -1417,8 +1601,9 @@
               '<span id="pod-cam-live-gps" class="text-emerald-300 font-mono text-[10px] ml-1"></span>' +
             '</div>' +
             '<div class="flex items-center gap-1.5 pointer-events-auto">' +
-              '<button type="button" title="Đổi camera trước/sau" onclick="switchDeliveryCamera(event)" class="w-9 h-9 rounded-full bg-black/60 hover:bg-black/80 text-white border border-white/25 flex items-center justify-center backdrop-blur-sm transition"><i data-lucide="refresh-cw" class="w-4 h-4"></i></button>' +
-              '<button type="button" title="Tắt camera" onclick="cancelLiveDeliveryCamera(event)" class="w-9 h-9 rounded-full bg-black/60 hover:bg-red-600/90 text-white border border-white/25 flex items-center justify-center backdrop-blur-sm transition"><i data-lucide="x" class="w-4 h-4"></i></button>' +
+              '<button type="button" id="btn-cam-fullscreen" title="Phóng toàn màn hình" onclick="toggleCameraFullscreen(event)" class="w-10 h-10 rounded-full bg-black/60 hover:bg-black/80 text-white border border-white/25 flex items-center justify-center backdrop-blur-sm transition"><i data-lucide="maximize-2" class="w-4 h-4"></i></button>' +
+              '<button type="button" title="Đổi camera trước/sau" onclick="switchDeliveryCamera(event)" class="w-10 h-10 rounded-full bg-black/60 hover:bg-black/80 text-white border border-white/25 flex items-center justify-center backdrop-blur-sm transition"><i data-lucide="refresh-cw" class="w-4 h-4"></i></button>' +
+              '<button type="button" title="Tắt camera" onclick="cancelLiveDeliveryCamera(event)" class="w-10 h-10 rounded-full bg-black/60 hover:bg-red-600/90 text-white border border-white/25 flex items-center justify-center backdrop-blur-sm transition"><i data-lucide="x" class="w-4 h-4"></i></button>' +
             '</div>' +
           '</div>' +
           '<div class="flex flex-col items-center gap-2 pb-1">' +
@@ -1458,6 +1643,7 @@
         watchTimer: null,
         cameraMode: 'idle',
         facingMode: 'environment',
+        isFullscreen: false,
         imageBase64: '',
         gpsLat: null,
         gpsLng: null,
@@ -1473,15 +1659,15 @@
 
       var skuRows = products.map(function (p) {
         return '<tr class="border-t border-slate-100">' +
-          '<td class="py-1.5 pr-2"><div class="text-xs font-bold text-slate-800">' + escHtml(p.skuCode) + (p.isNewOutletKpi ? ' <span class="badge badge-ok" style="font-size:9px;padding:1px 5px">KPI Mở mới</span>' : '') + '</div><div class="text-[10px] text-slate-500">' + escHtml(p.skuName) + '</div></td>' +
-          '<td class="py-1.5 px-2 text-right text-xs font-semibold ' + (p.isLowStock ? 'text-red-600' : 'text-emerald-700') + '">' + fmtNum(p.stockAvailable) + '</td>' +
-          '<td class="py-1.5 px-2 text-right text-xs text-slate-600">' + fmtVnd(p.casePriceVnd) + '</td>' +
-          '<td class="py-1.5 pl-2 w-24"><input type="number" min="0" max="' + p.stockAvailable + '" step="1" value="0" data-order-sku="' + escHtml(p.skuCode) + '" data-price="' + p.casePriceVnd + '" data-avail="' + p.stockAvailable + '" oninput="recalcOrderModalTotal()" class="w-full px-2 py-1 text-right text-sm font-bold border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-600" /></td>' +
+          '<td class="py-2 pr-2"><div class="text-xs font-bold text-slate-800">' + escHtml(p.skuCode) + (p.isNewOutletKpi ? ' <span class="badge badge-ok" style="font-size:9px;padding:1px 5px">KPI Mở mới</span>' : '') + '</div><div class="text-[10px] text-slate-500">' + escHtml(p.skuName) + '</div></td>' +
+          '<td class="py-2 px-2 text-right text-xs font-semibold ' + (p.isLowStock ? 'text-red-600' : 'text-emerald-700') + '">' + fmtNum(p.stockAvailable) + '</td>' +
+          '<td class="py-2 px-2 text-right text-xs text-slate-600 hidden sm:table-cell">' + fmtVnd(p.casePriceVnd) + '</td>' +
+          '<td class="py-2 pl-2 w-24"><input type="number" inputmode="numeric" min="0" max="' + p.stockAvailable + '" step="1" value="0" data-order-sku="' + escHtml(p.skuCode) + '" data-price="' + p.casePriceVnd + '" data-avail="' + p.stockAvailable + '" oninput="recalcOrderModalTotal()" class="w-full px-2 py-1.5 text-right text-sm font-bold border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-600" /></td>' +
         '</tr>';
       }).join('');
 
       var body = '<form id="create-order-form" onsubmit="submitCreateOrder(event)" class="space-y-3.5">' +
-        '<div class="grid grid-cols-2 gap-2">' +
+        '<div class="grid grid-cols-1 sm:grid-cols-2 gap-2">' +
           '<label id="lbl-co-direct" class="flex items-center gap-2 p-2.5 rounded-xl border-2 border-emerald-600 bg-emerald-50 cursor-pointer">' +
             '<input type="radio" name="coMode" value="DIRECT" checked onchange="toggleCreateOrderMode(\'DIRECT\')" />' +
             '<div><div class="text-xs font-extrabold text-emerald-900">Lên đơn & Chụp ảnh Giao ngay</div><div class="text-[10px] text-emerald-700">1 bước xong luôn • Không cần SUP duyệt</div></div>' +
@@ -1496,7 +1682,7 @@
           '<div><label class="block text-xs font-semibold text-slate-600 mb-1">Tìm nhanh điểm bán (' + AppState.cache.outlets.length + ' quán)</label>' +
             '<input type="text" id="co-outlet-filter" oninput="filterCreateOrderOutlets(this.value)" placeholder="Gõ mã, tên quán, địa chỉ..." class="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg" /></div>' +
           '<div><label id="co-datetime-label" class="block text-xs font-semibold text-slate-600 mb-1">Thời điểm giao hàng <span class="text-emerald-700 font-normal">(Cố định hiện tại)</span></label>' +
-            '<div id="co-live-datetime-box" class="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-slate-100 text-slate-800 flex items-center justify-between gap-2 cursor-not-allowed select-none" title="Thời điểm giao hàng cố định theo giờ hệ thống, không thể sửa đổi">' +
+            '<div id="co-live-datetime-box" class="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg bg-slate-100 text-slate-800 flex items-center justify-between gap-2 cursor-not-allowed select-none" title="Thời điểm giao hàng cố định theo giờ hệ thống, không thể sửa đổi">' +
               '<div class="flex items-center gap-1.5 min-w-0"><i data-lucide="clock" class="w-3.5 h-3.5 text-emerald-700 shrink-0"></i><span class="js-live-delivery-clock font-mono font-bold text-slate-900">' + escHtml(fmtDateTimeVn(new Date())) + '</span></div>' +
               '<span class="inline-flex items-center gap-0.5 text-[10px] font-semibold text-slate-500 shrink-0"><i data-lucide="lock" class="w-3 h-3"></i>Cố định</span>' +
             '</div></div>' +
@@ -1506,14 +1692,14 @@
 
         '<div class="border border-slate-200 rounded-xl p-3 bg-slate-50/50">' +
           '<div class="text-xs font-bold text-slate-700 mb-1.5">Chọn số thùng bán ra</div>' +
-          '<div class="table-scroll"><table class="w-full text-left"><thead class="text-[11px] text-slate-500"><tr><th>SKU</th><th class="text-right px-2">Khả dụng</th><th class="text-right px-2">Đơn giá</th><th class="text-right pl-2">SL thùng</th></tr></thead><tbody>' + skuRows + '</tbody></table></div>' +
+          '<div class="table-scroll"><table class="w-full text-left"><thead class="text-[11px] text-slate-500"><tr><th>SKU</th><th class="text-right px-2">Khả dụng</th><th class="text-right px-2 hidden sm:table-cell">Đơn giá</th><th class="text-right pl-2">SL thùng</th></tr></thead><tbody>' + skuRows + '</tbody></table></div>' +
           '<div class="mt-2.5 pt-2 border-t border-slate-200 flex items-center justify-between text-xs"><span>Tổng cộng: <b id="co-total-cases">0</b> thùng</span><span class="text-sm font-extrabold text-emerald-800" id="co-total-vnd">0 ₫</span></div>' +
         '</div>' +
 
         buildPodCameraBlockHtml(podRequired) +
 
-        '<div><label class="block text-xs font-semibold text-slate-600 mb-1">Ghi chú đơn hàng</label><input type="text" id="co-note" placeholder="VD: Đã giao tận nơi, trưng bày TC250..." class="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg" /></div>' +
-        '<div class="flex justify-end gap-2 pt-1"><button type="button" onclick="closeModal()" class="px-4 py-2 rounded-lg border border-slate-300 text-xs font-semibold">Đóng</button><button type="submit" id="co-submit-btn" class="px-5 py-2 rounded-lg bg-[#004D2C] hover:bg-[#1B6B46] text-white text-xs font-bold shadow">Hoàn tất Lên Đơn & Giao Hàng</button></div>' +
+        '<div><label class="block text-xs font-semibold text-slate-600 mb-1">Ghi chú đơn hàng</label><input type="text" id="co-note" placeholder="VD: Đã giao tận nơi, trưng bày TC250..." class="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg" /></div>' +
+        '<div class="modal-sticky-footer flex justify-end gap-2"><button type="button" onclick="closeModal()" class="btn-touch px-4 py-2 rounded-lg border border-slate-300 bg-white text-xs font-semibold">Đóng</button><button type="submit" id="co-submit-btn" class="flex-1 sm:flex-initial px-5 py-2.5 rounded-lg bg-[#004D2C] hover:bg-[#1B6B46] text-white text-xs font-bold shadow">Hoàn tất Lên Đơn & Giao Hàng</button></div>' +
       '</form>';
       openModal('Lên Đơn & Chụp Ảnh Giao Hàng (Không cần SUP duyệt)', body, 'max-w-2xl');
       startDeliveryClock();
@@ -1678,6 +1864,7 @@
       watchTimer: null,
       cameraMode: 'idle',
       facingMode: 'environment',
+      isFullscreen: false,
       imageBase64: '',
       gpsLat: null,
       gpsLng: null,
@@ -1693,7 +1880,7 @@
       return '<tr class="border-t border-slate-100">' +
         '<td class="py-1.5 pr-2"><div class="text-xs font-bold">' + escHtml(it.skuCode) + '</div><div class="text-[10px] text-slate-500">' + escHtml(it.skuName) + '</div></td>' +
         '<td class="py-1.5 px-2 text-right text-xs font-semibold">' + fmtNum(it.qtyOrdered) + '</td>' +
-        '<td class="py-1.5 pl-2 w-24"><input type="number" min="0" max="' + it.qtyOrdered + '" step="1" value="' + it.qtyOrdered + '" data-del-sku="' + escHtml(it.skuCode) + '" data-ordered="' + it.qtyOrdered + '" disabled class="w-full px-2 py-1 text-right text-xs font-bold border border-slate-300 rounded-lg bg-slate-100" /></td>' +
+        '<td class="py-1.5 pl-2 w-24"><input type="number" inputmode="numeric" min="0" max="' + it.qtyOrdered + '" step="1" value="' + it.qtyOrdered + '" data-del-sku="' + escHtml(it.skuCode) + '" data-ordered="' + it.qtyOrdered + '" disabled class="w-full px-2 py-1 text-right text-xs font-bold border border-slate-300 rounded-lg bg-slate-100" /></td>' +
       '</tr>';
     }).join('');
 
@@ -1730,9 +1917,9 @@
       '<div><label class="block text-xs font-semibold text-slate-600 mb-1">Ghi chú giao hàng</label>' +
         '<input type="text" id="del-note" placeholder="VD: Chủ quán đã kiểm đủ hàng..." class="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg" /></div>' +
 
-      '<div class="flex justify-end gap-2">' +
-        '<button type="button" onclick="closeModal()" class="px-4 py-2 rounded-lg border border-slate-300 text-xs font-semibold">Đóng</button>' +
-        '<button type="submit" class="px-5 py-2 rounded-lg bg-[#004D2C] hover:bg-[#1B6B46] text-white text-xs font-bold shadow">Xác nhận Giao & Lưu POD + GPS</button>' +
+      '<div class="modal-sticky-footer flex justify-end gap-2">' +
+        '<button type="button" onclick="closeModal()" class="btn-touch px-4 py-2 rounded-lg border border-slate-300 bg-white text-xs font-semibold">Đóng</button>' +
+        '<button type="submit" class="flex-1 sm:flex-initial px-5 py-2.5 rounded-lg bg-[#004D2C] hover:bg-[#1B6B46] text-white text-xs font-bold shadow">Xác nhận Giao & Lưu POD + GPS</button>' +
       '</div>' +
     '</form>';
 
@@ -1772,7 +1959,7 @@
 
     if (mapBox) {
       mapBox.classList.remove('hidden');
-      mapBox.innerHTML = '<iframe src="' + embedUrl + '" class="w-full h-36 border-0" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>';
+      mapBox.innerHTML = '<iframe src="' + embedUrl + '" class="w-full h-28 sm:h-36 border-0" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>';
     }
     var liveGpsBadge = document.getElementById('pod-cam-live-gps');
     if (liveGpsBadge) {
@@ -1852,6 +2039,16 @@
     }, 10000);
   };
 
+  function setCameraStageAspectRatio(w, h) {
+    var stage = document.getElementById('pod-camera-stage');
+    if (!stage || !w || !h) return;
+    var ratio = w / h;
+    // Giữ tỷ lệ tự nhiên của camera (cả dọc điện thoại lẫn ngang tablet/PC) trong biên hiển thị đẹp
+    if (ratio < 0.56) ratio = 0.56;
+    if (ratio > 1.85) ratio = 1.85;
+    stage.style.aspectRatio = ratio.toFixed(3);
+  }
+
   function syncCameraStageUi(mode) {
     AppState.podState.cameraMode = mode;
     var stage = document.getElementById('pod-camera-stage');
@@ -1864,22 +2061,50 @@
     var corners = document.getElementById('pod-cam-corners');
     if (!stage) return;
 
+    if (mode !== 'live') {
+      AppState.podState.isFullscreen = false;
+    }
+    stage.classList.toggle('is-fullscreen', Boolean(AppState.podState.isFullscreen && mode === 'live'));
     stage.classList.toggle('is-live', mode === 'live' || mode === 'starting');
     stage.classList.toggle('is-captured', mode === 'captured');
+    if (mode === 'idle') {
+      stage.style.aspectRatio = '';
+    }
 
-    if (video) video.classList.toggle('hidden', mode !== 'live');
-    if (preview) preview.classList.toggle('hidden', mode !== 'captured');
+    if (video) {
+      video.classList.toggle('hidden', mode !== 'live');
+      video.style.display = (mode === 'live') ? 'block' : 'none';
+    }
+    if (preview) {
+      preview.classList.toggle('hidden', mode !== 'captured');
+      preview.style.display = (mode === 'captured') ? 'block' : 'none';
+    }
     if (placeholder) placeholder.classList.toggle('hidden', mode !== 'idle');
     if (loading) loading.classList.toggle('hidden', mode !== 'starting');
     if (liveOverlay) liveOverlay.classList.toggle('hidden', mode !== 'live');
     if (capturedOverlay) capturedOverlay.classList.toggle('hidden', mode !== 'captured');
     if (corners) corners.classList.toggle('hidden', mode === 'captured');
 
+    var fsBtn = document.getElementById('btn-cam-fullscreen');
+    if (fsBtn) {
+      var isFs = Boolean(AppState.podState.isFullscreen);
+      fsBtn.title = isFs ? 'Thu gọn khung hình' : 'Phóng toàn màn hình';
+      fsBtn.innerHTML = '<i data-lucide="' + (isFs ? 'minimize-2' : 'maximize-2') + '" class="w-4 h-4"></i>';
+    }
+
     var liveGpsBadge = document.getElementById('pod-cam-live-gps');
     if (liveGpsBadge && AppState.podState.gpsAccuracy !== null) {
       liveGpsBadge.textContent = '• GPS ±' + fmtNum(AppState.podState.gpsAccuracy) + 'm';
     }
   }
+
+  window.toggleCameraFullscreen = function (e) {
+    if (e && e.stopPropagation) e.stopPropagation();
+    if (AppState.podState.cameraMode !== 'live') return;
+    AppState.podState.isFullscreen = !AppState.podState.isFullscreen;
+    syncCameraStageUi('live');
+    refreshIcons();
+  };
 
   // Chạm trực tiếp vào khung hình: nếu đang chờ -> mở camera, nếu đang live -> chụp luôn, nếu đã chụp -> mở camera chụp lại
   window.onCameraStageClick = function (e) {
@@ -1908,6 +2133,7 @@
 
   window.cancelLiveDeliveryCamera = function (e) {
     if (e && e.stopPropagation) e.stopPropagation();
+    AppState.podState.isFullscreen = false;
     stopActiveCamera();
     var video = document.getElementById('pod-video');
     if (video) video.srcObject = null;
@@ -1947,12 +2173,20 @@
         return;
       }
       AppState.podState.stream = stream;
+      video.onloadedmetadata = function () {
+        if (video.videoWidth && video.videoHeight) {
+          setCameraStageAspectRatio(video.videoWidth, video.videoHeight);
+        }
+      };
       video.srcObject = stream;
       var playPromise = video.play();
       if (playPromise && typeof playPromise.catch === 'function') {
         playPromise.catch(function () {});
       }
       syncCameraStageUi('live');
+      if (video.videoWidth && video.videoHeight) {
+        setCameraStageAspectRatio(video.videoWidth, video.videoHeight);
+      }
       refreshIcons();
     }).catch(function (err) {
       syncCameraStageUi(AppState.podState.imageBase64 ? 'captured' : 'idle');
@@ -1972,8 +2206,9 @@
       return;
     }
 
-    var maxW = 1024;
-    var scale = video.videoWidth > maxW ? (maxW / video.videoWidth) : 1;
+    var maxDim = 1200;
+    var largest = Math.max(video.videoWidth, video.videoHeight);
+    var scale = largest > maxDim ? (maxDim / largest) : 1;
     var w = Math.round(video.videoWidth * scale);
     var h = Math.round(video.videoHeight * scale);
     canvas.width = w;
@@ -1982,9 +2217,11 @@
     var ctx = canvas.getContext('2d');
     ctx.drawImage(video, 0, 0, w, h);
 
-    // Đóng dấu chống gian lận (Watermark trực tiếp vào pixel ảnh)
-    var barH = Math.max(54, Math.round(h * 0.11));
-    ctx.fillStyle = 'rgba(0, 45, 25, 0.78)';
+    // Đóng dấu chống gian lận vừa khít chiều ngang ảnh (không bị cắt chữ trên màn dọc điện thoại)
+    var padX = Math.max(12, Math.round(w * 0.02));
+    var maxTxtW = w - padX * 2;
+    var barH = Math.max(58, Math.round(h * 0.115));
+    ctx.fillStyle = 'rgba(0, 45, 25, 0.82)';
     ctx.fillRect(0, h - barH, w, barH);
 
     var nowStr = fmtDateTimeVn(new Date());
@@ -1992,19 +2229,35 @@
       ? (AppState.podState.gpsLat + ', ' + AppState.podState.gpsLng + ' (±' + AppState.podState.gpsAccuracy + 'm)')
       : 'Chưa khóa GPS';
 
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = 'bold ' + Math.max(13, Math.round(w * 0.017)) + 'px sans-serif';
-    ctx.fillText('MINI-DMS SE6 | ' + AppState.podState.orderId + ' | ' + AppState.podState.outletName, 14, h - barH + Math.round(barH * 0.42));
-    ctx.fillStyle = '#A7F3D0';
-    ctx.font = Math.max(12, Math.round(w * 0.015)) + 'px monospace';
-    ctx.fillText('TIME: ' + nowStr + ' | GPS: ' + gpsStr, 14, h - Math.round(barH * 0.18));
+    var line1 = 'MINI-DMS SE6 | ' + AppState.podState.orderId + ' | ' + AppState.podState.outletName;
+    var line2 = 'TIME: ' + nowStr + ' | GPS: ' + gpsStr;
 
-    var dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+    var f1 = Math.max(12, Math.min(22, Math.round(w * 0.022)));
+    ctx.font = 'bold ' + f1 + 'px sans-serif';
+    while (f1 > 10 && ctx.measureText(line1).width > maxTxtW) {
+      f1--;
+      ctx.font = 'bold ' + f1 + 'px sans-serif';
+    }
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillText(line1, padX, h - barH + Math.round(barH * 0.42), maxTxtW);
+
+    var f2 = Math.max(11, Math.min(18, Math.round(w * 0.019)));
+    ctx.font = f2 + 'px monospace';
+    while (f2 > 9 && ctx.measureText(line2).width > maxTxtW) {
+      f2--;
+      ctx.font = f2 + 'px monospace';
+    }
+    ctx.fillStyle = '#A7F3D0';
+    ctx.fillText(line2, padX, h - Math.round(barH * 0.18), maxTxtW);
+
+    var dataUrl = canvas.toDataURL('image/jpeg', 0.82);
     AppState.podState.imageBase64 = dataUrl;
+    AppState.podState.isFullscreen = false;
 
     stopActiveCamera();
     video.srcObject = null;
     preview.src = dataUrl;
+    setCameraStageAspectRatio(w, h);
 
     if (flash) {
       flash.classList.remove('active');
@@ -2014,7 +2267,7 @@
 
     syncCameraStageUi('captured');
     refreshIcons();
-    showToast('Đã chụp ảnh hiện trường & đóng dấu GPS!', 'success');
+    showToast('Đã chụp trọn khung hình & đóng dấu GPS!', 'success');
   };
 
   window.toggleDeliveryType = function (type) {
