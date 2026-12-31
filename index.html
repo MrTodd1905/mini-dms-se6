@@ -1407,18 +1407,63 @@
       .catch(function (err) { showToast(err.message, 'error'); });
   }
 
+  window.handleAlertNavigate = function (targetView, filterStatus) {
+    if (!targetView) return;
+    if (targetView === 'orders') {
+      AppState.orderFilterStatus = filterStatus || '';
+      AppState.orderSearch = '';
+    }
+    navigateTo(targetView);
+  };
+
+  function resolveAlertAction(a) {
+    if (a && a.targetView) {
+      return { view: a.targetView, filterStatus: a.filterStatus || '', label: a.actionLabel || 'Mở ngay' };
+    }
+    var txt = String((a && a.title) || '').toLowerCase();
+    if (txt.indexOf('chụp ảnh giao') !== -1 || txt.indexOf('chờ duyệt') !== -1 || txt.indexOf('đơn đặt trước') !== -1) {
+      return { view: 'orders', filterStatus: 'PENDING', label: 'Hoàn tất ngay' };
+    }
+    if (txt.indexOf('tồn kho') !== -1 || txt.indexOf('đặt hàng lại') !== -1) {
+      return { view: 'inventory', filterStatus: '', label: 'Mở Kho' };
+    }
+    if (txt.indexOf('trần phân bổ') !== -1 || txt.indexOf('kpi') !== -1) {
+      return { view: 'kpi', filterStatus: '', label: 'Chỉnh KPI' };
+    }
+    if (txt.indexOf('sell-out') !== -1) {
+      return { view: 'sellout', filterStatus: '', label: 'Mở Sell-Out' };
+    }
+    return null;
+  }
+
   function renderAlertsStrip(alerts) {
     if (!alerts || !alerts.length) return '';
     var styles = {
-      danger: 'bg-red-50 border-red-200 text-red-800',
-      warning: 'bg-amber-50 border-amber-200 text-amber-900',
-      info: 'bg-blue-50 border-blue-200 text-blue-900',
-      success: 'bg-emerald-50 border-emerald-200 text-emerald-900'
+      danger: 'bg-red-50 border-red-200 text-red-800 hover:bg-red-100/70',
+      warning: 'bg-amber-50 border-amber-200 text-amber-900 hover:bg-amber-100/70',
+      info: 'bg-blue-50 border-blue-200 text-blue-900 hover:bg-blue-100/70',
+      success: 'bg-emerald-50 border-emerald-200 text-emerald-900 hover:bg-emerald-100/70'
     };
     return '<div class="grid grid-cols-1 md:grid-cols-2 gap-3">' + alerts.map(function (a) {
-      return '<div class="p-3.5 rounded-xl border text-xs flex items-start gap-2.5 ' + (styles[a.level] || styles.info) + '">' +
-        '<i data-lucide="' + (a.level === 'danger' || a.level === 'warning' ? 'alert-triangle' : 'info') + '" class="w-4 h-4 shrink-0 mt-0.5"></i>' +
-        '<div><div class="font-bold">' + escHtml(a.title) + '</div><div class="mt-0.5 opacity-90">' + escHtml(a.message) + '</div></div>' +
+      var act = resolveAlertAction(a);
+      var iconName = (a.level === 'danger' || a.level === 'warning') ? 'alert-triangle' : 'info';
+      var baseCls = 'w-full text-left p-3.5 rounded-xl border text-xs flex items-center justify-between gap-3 transition ' + (styles[a.level] || styles.info);
+      if (act) {
+        return '<button type="button" onclick="handleAlertNavigate(\'' + escHtml(act.view) + '\',\'' + escHtml(act.filterStatus) + '\')" class="' + baseCls + ' cursor-pointer hover:shadow-sm active:scale-[0.99]">' +
+          '<div class="flex items-start gap-2.5 min-w-0">' +
+            '<i data-lucide="' + iconName + '" class="w-4 h-4 shrink-0 mt-0.5"></i>' +
+            '<div class="min-w-0"><div class="font-bold">' + escHtml(a.title) + '</div><div class="mt-0.5 opacity-90">' + escHtml(a.message) + '</div></div>' +
+          '</div>' +
+          '<span class="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/80 border border-current/15 text-[11px] font-bold shadow-sm">' +
+            '<span>' + escHtml(act.label) + '</span><i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>' +
+          '</span>' +
+        '</button>';
+      }
+      return '<div class="' + baseCls + '">' +
+        '<div class="flex items-start gap-2.5 min-w-0">' +
+          '<i data-lucide="' + iconName + '" class="w-4 h-4 shrink-0 mt-0.5"></i>' +
+          '<div class="min-w-0"><div class="font-bold">' + escHtml(a.title) + '</div><div class="mt-0.5 opacity-90">' + escHtml(a.message) + '</div></div>' +
+        '</div>' +
       '</div>';
     }).join('') + '</div>';
   }
@@ -1433,7 +1478,7 @@
         '<div class="flex items-center justify-between"><span class="text-xs font-semibold text-slate-500 uppercase">Sản lượng đã giao (Sell-In)</span><i data-lucide="truck" class="w-4 h-4 text-emerald-700"></i></div>' +
         '<div class="text-2xl font-extrabold text-slate-900 mt-2">' + fmtNum(k.deliveredCases) + ' <span class="text-sm font-medium text-slate-500">thùng</span></div>' +
         '<div class="text-xs text-emerald-700 font-semibold mt-1">' + fmtVnd(k.deliveredRevenueVnd) + '</div>' +
-        '<div class="text-[11px] text-slate-500 mt-1.5 flex items-center gap-2"><span class="badge badge-delivered">' + k.completedOrders + ' đơn đã giao</span><span class="badge badge-pending">' + (k.pendingOrders + k.approvedOrders) + ' chờ chụp ảnh giao</span></div>' +
+        '<div class="text-[11px] text-slate-500 mt-1.5 flex items-center gap-2"><span class="badge badge-delivered">' + k.completedOrders + ' đơn đã giao</span><button type="button" onclick="handleAlertNavigate(\'orders\',\'PENDING\')" class="badge badge-pending cursor-pointer hover:brightness-95">' + (k.pendingOrders + k.approvedOrders) + ' chờ chụp ảnh giao →</button></div>' +
       '</div>' +
 
       '<div class="card p-4">' +
