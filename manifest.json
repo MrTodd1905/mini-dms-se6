@@ -1,17 +1,26 @@
 {
   "name": "Mini-DMS SE Zone 6 (2027)",
   "short_name": "Mini-DMS SE6",
-  "description": "Quản lý Kho, Đơn hàng Sell-In POD/GPS, KPI Mở mới 2027 & Sell-Out 4 SP — SE Zone 6",
+  "description": "Hệ thống nội bộ SE Zone 6: Quản lý Kho, Đơn hàng Sell-In POD/GPS, KPI Mở mới 2027 & Sell-Out 4 SP",
+  "id": "./index.html",
   "start_url": "./index.html",
+  "scope": "./",
   "display": "standalone",
   "background_color": "#004D2C",
   "theme_color": "#004D2C",
   "orientation": "portrait-primary",
   "icons": [
     {
-      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='36' fill='%23004D2C'/%3E%3Ctext x='96' y='118' font-family='sans-serif' font-size='72' font-weight='bold' text-anchor='middle' fill='%23FFFFFF'%3ESE6%3C/text%3E%3C/svg%3E",
+      "src": "./icon-192.png",
       "sizes": "192x192",
-      "type": "image/svg+xml"
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
     }
   ]
 }
