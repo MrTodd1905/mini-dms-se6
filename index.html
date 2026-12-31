@@ -1475,7 +1475,7 @@
       }
       items.push({ id: 'kpi', label: 'KPI Mở mới 2027', shortLabel: 'KPI 2027', icon: 'target' });
     }
-    items.push({ id: 'sellout', label: 'Sell-Out 4 SP', shortLabel: 'Sell-Out', icon: 'trending-up' });
+    items.push({ id: 'sellout', label: 'Sell-Out (SP & Sales)', shortLabel: 'Sell-Out', icon: 'trending-up' });
     if (role === 'ADMIN' || role === 'SUPERVISOR') {
       items.push({ id: 'admin', label: 'Cấu hình & Quản trị', shortLabel: 'Quản trị', icon: 'shield-check' });
     }
@@ -1514,11 +1514,11 @@
     var titles = {
       dashboard: ['Tổng quan vận hành', 'SE Zone 6 • Giám sát Đặng Hải Châu'],
       orders: ['Đơn hàng Sell-In & Giao hàng POD/GPS', 'Chụp ảnh trực tiếp hiện trường + Lưu định vị Google Maps'],
-      analytics: ['Báo cáo SKU Thị trường & Theo dõi Đơn lặp (Reorder)', 'Đối chiếu Sell-In thực tế, độ phủ điểm bán & trích xuất Excel'],
+      analytics: ['Báo cáo SKU Thị trường & Theo dõi Đơn lặp (Reorder)', 'Đối chiếu Sell-In thực tế, đơn mới/đơn lặp & trích xuất Excel'],
       inventory: ['Tồn kho 3 trạng thái & Danh mục SKU', 'Thêm/sửa/ngừng SKU, nhập kho & điều chỉnh thực kiểm'],
       outlets: ['Quản lý Điểm bán SE Zone 6 (Outlets)', 'Thêm mới, sửa/chuyển tuyến & ẩn điểm bán ngừng hoạt động'],
       kpi: ['KPI Mở mới Outlet 2027 (Động & Nâng trần)', 'Hỗ trợ nâng trần năm 2027, đổi Target & SKU KPI trực tiếp'],
-      sellout: ['Theo dõi & Nhập Sell-Out 4 SP', 'Tách biệt kho Sell-In • Chống trùng • Mở kỳ tháng mới'],
+      sellout: ['Theo dõi & Nhập Sell-Out (SP & Sales)', 'Tách biệt kho Sell-In • Chống trùng • SP và Sales đều nhập được'],
       admin: ['Cấu hình Hệ thống & Quản trị', 'Chính sách POD Camera/GPS, Import CSV & Tài khoản']
     };
     var meta = titles[viewId] || ['Mini-DMS SE Zone 6', ''];
@@ -2860,27 +2860,27 @@
   function renderSkuPerformanceSection(rep) {
     if (!rep) return '';
     var t = rep.totals || {};
+    var activeOutletsScope = rep.totalActiveOutletsInScope !== undefined ? rep.totalActiveOutletsInScope : (t.totalScopeOutlets || 0);
     var html = '<div class="grid grid-cols-2 lg:grid-cols-4 gap-3">' +
-      '<div class="card p-4"><div class="text-xs text-slate-500 font-semibold">Tổng Đặt (Sell-In)</div><div class="text-2xl font-extrabold mt-1">' + fmtNum(t.orderedCases) + ' <span class="text-xs text-slate-400">th</span></div></div>' +
-      '<div class="card p-4"><div class="text-xs text-emerald-700 font-semibold">Đã Giao Thực Tế</div><div class="text-2xl font-extrabold text-emerald-800 mt-1">' + fmtNum(t.deliveredCases) + ' <span class="text-xs text-slate-400">th</span></div><div class="text-[11px] text-slate-500">Fill Rate: <b>' + fmtNum(t.fillRatePct, 1) + '%</b></div></div>' +
-      '<div class="card p-4"><div class="text-xs text-slate-500 font-semibold">Doanh thu Thực Giao</div><div class="text-xl font-extrabold text-slate-900 mt-1">' + fmtVnd(t.deliveredRevenueVnd) + '</div><div class="text-[11px] text-slate-500">Trên ' + fmtNum(rep.totalActiveOutletsInScope) + ' điểm bán Active</div></div>' +
-      '<div class="card p-4"><div class="text-xs text-blue-700 font-semibold">Sell-Out SP Ghi Nhận</div><div class="text-2xl font-extrabold text-blue-800 mt-1">' + fmtNum(t.sellOutCases) + ' <span class="text-xs text-slate-400">th</span></div><div class="text-[11px] text-slate-500">Bán ra tại quán ON (4 SP)</div></div>' +
+      '<div class="card p-4"><div class="text-xs text-slate-500 font-semibold">Tổng Đặt (Sell-In)</div><div class="text-2xl font-extrabold mt-1">' + fmtNum(t.orderedCases) + ' <span class="text-xs text-slate-400">th</span></div><div class="text-[11px] text-slate-500">Trên ' + fmtNum(activeOutletsScope) + ' điểm bán Active</div></div>' +
+      '<div class="card p-4"><div class="text-xs text-emerald-700 font-semibold">Số lượng Đơn hàng Mới</div><div class="text-2xl font-extrabold text-emerald-800 mt-1">' + fmtNum(t.newOrdersCount) + ' <span class="text-xs text-slate-400">đơn</span></div><div class="text-[11px] text-slate-500">Đơn đầu tiên tại điểm bán</div></div>' +
+      '<div class="card p-4"><div class="text-xs text-amber-700 font-semibold">Số lượng Đơn hàng Lặp lại</div><div class="text-2xl font-extrabold text-amber-700 mt-1">' + fmtNum(t.repeatOrdersCount) + ' <span class="text-xs text-slate-400">đơn</span></div><div class="text-[11px] text-slate-500">Tỷ lệ lặp: <b>' + fmtNum(t.repeatOrderRatePct, 1) + '%</b> / ' + fmtNum(t.totalOrdersCount) + ' đơn</div></div>' +
+      '<div class="card p-4"><div class="text-xs text-blue-700 font-semibold">Sell-Out Ghi Nhận</div><div class="text-2xl font-extrabold text-blue-800 mt-1">' + fmtNum(t.sellOutCases) + ' <span class="text-xs text-slate-400">th</span></div><div class="text-[11px] text-slate-500">SP & Sales bán ra thị trường</div></div>' +
     '</div>';
 
     html += '<div class="card overflow-hidden"><div class="px-4 py-3 border-b flex items-center justify-between"><h3 class="text-sm font-bold text-slate-800">Số liệu Bán ra Thị trường theo từng SKU</h3><span class="text-xs text-slate-500">' + (rep.exportRows || []).length + ' dòng đơn chi tiết sẵn sàng xuất Excel</span></div>' +
       '<div class="table-scroll"><table class="w-full text-left border-collapse">' +
         '<thead class="bg-[#004D2C] text-white text-[11px] uppercase"><tr>' +
-          '<th class="px-3.5 py-2.5">SKU / Sản phẩm</th><th class="px-3 py-2.5 text-right">Đặt (th)</th><th class="px-3 py-2.5 text-right">Giao TT (th)</th><th class="px-3 py-2.5 text-right">Fill Rate</th>' +
-          '<th class="px-3 py-2.5 text-right">Doanh thu TT</th><th class="px-3 py-2.5 text-right">Điểm phủ (Độ phủ %)</th><th class="px-3 py-2.5 text-right">Điểm lặp (% Reorder)</th>' +
-          '<th class="px-3 py-2.5 text-right">Sell-Out SP</th><th class="px-3 py-2.5 text-right">Tồn khả dụng</th>' +
+          '<th class="px-3.5 py-2.5">SKU / Sản phẩm</th><th class="px-3 py-2.5 text-right">Đặt (th)</th><th class="px-3 py-2.5 text-right">Đơn mới</th><th class="px-3 py-2.5 text-right">Đơn lặp lại</th>' +
+          '<th class="px-3 py-2.5 text-right">Điểm phủ (Độ phủ %)</th><th class="px-3 py-2.5 text-right">Điểm lặp (% Reorder)</th>' +
+          '<th class="px-3 py-2.5 text-right">Sell-Out</th><th class="px-3 py-2.5 text-right">Tồn khả dụng</th>' +
         '</tr></thead><tbody>' +
         (rep.skuRows || []).map(function (r) {
           return '<tr class="border-t border-slate-100 text-xs hover:bg-slate-50/70">' +
             '<td class="px-3.5 py-2.5"><div class="font-bold text-slate-900">' + escHtml(r.skuCode) + ' ' + (r.isNewOutletKpi ? '<span class="badge badge-ok" style="font-size:9px">KPI</span>' : '') + '</div><div class="text-[11px] text-slate-500">' + escHtml(r.skuName) + '</div></td>' +
-            '<td class="px-3 py-2.5 text-right">' + fmtNum(r.orderedCases) + '</td>' +
-            '<td class="px-3 py-2.5 text-right font-extrabold text-emerald-800">' + fmtNum(r.deliveredCases) + '</td>' +
-            '<td class="px-3 py-2.5 text-right">' + fmtNum(r.fillRatePct, 1) + '%</td>' +
-            '<td class="px-3 py-2.5 text-right font-semibold">' + fmtVnd(r.deliveredRevenueVnd) + '</td>' +
+            '<td class="px-3 py-2.5 text-right font-semibold">' + fmtNum(r.orderedCases) + '</td>' +
+            '<td class="px-3 py-2.5 text-right font-extrabold text-emerald-800">' + fmtNum(r.newOrdersCount) + '</td>' +
+            '<td class="px-3 py-2.5 text-right font-extrabold text-amber-700">' + fmtNum(r.repeatOrdersCount) + '</td>' +
             '<td class="px-3 py-2.5 text-right"><b>' + r.buyingOutletsCount + '</b> <span class="text-slate-400">(' + fmtNum(r.distributionPct, 1) + '%)</span></td>' +
             '<td class="px-3 py-2.5 text-right"><b class="text-amber-700">' + r.reorderOutletsCount + '</b> <span class="text-slate-400">(' + fmtNum(r.reorderRatePct, 1) + '%)</span></td>' +
             '<td class="px-3 py-2.5 text-right font-bold text-blue-700">' + fmtNum(r.sellOutCases) + '</td>' +
@@ -2990,10 +2990,10 @@
         rows: skuRep.skuRows.map(function (r) {
           return {
             SKU: r.skuCode, Ten_SKU: r.skuName, Thuong_Hieu: r.brand,
-            Dat_Thung: r.orderedCases, Giao_Thuc_Te: r.deliveredCases, Fill_Rate_Pct: r.fillRatePct,
-            Doanh_Thu_VND: r.deliveredRevenueVnd, Diem_Phu: r.buyingOutletsCount, Do_Phu_Pct: r.distributionPct,
+            Dat_Thung: r.orderedCases, Don_Hang_Moi: r.newOrdersCount || 0, Don_Hang_Lap_Lai: r.repeatOrdersCount || 0,
+            Diem_Phu: r.buyingOutletsCount, Do_Phu_Pct: r.distributionPct,
             Diem_Lap_Reorder: r.reorderOutletsCount, Ty_Le_Lap_Pct: r.reorderRatePct,
-            SellOut_SP: r.sellOutCases, Ton_Kha_Dung: r.stockAvailable
+            SellOut_Thung: r.sellOutCases, Ton_Kha_Dung: r.stockAvailable
           };
         })
       });
@@ -3656,23 +3656,48 @@
   };
 
   // ==========================================================================
-  // VIEW 7: SELL-OUT 4 SP (HỖ TRỢ SKU ĐỘNG & MỞ KỲ THÁNG MỚI)
+  // VIEW 7: SELL-OUT (SP & NHÂN VIÊN SALES) — TÁCH BIỆT KHO SELL-IN
   // ==========================================================================
   function loadSellOutView(forceRefresh) {
     var seq = AppState.navSeq;
     var cached = AppState.cache.sellout;
-    var hasWarm = Boolean(!forceRefresh && cached && cached.monthKey === AppState.monthKey);
+    var needOutlets = AppState.user && AppState.user.role !== 'SP' && !AppState.cache.orderOutlets;
+    var needUsers = AppState.user && (AppState.user.role === 'ADMIN' || AppState.user.role === 'SUPERVISOR') && (!AppState.cache.users || !AppState.cache.users.length);
+    var hasWarm = Boolean(!forceRefresh && cached && cached.monthKey === AppState.monthKey && !needOutlets);
     if (hasWarm) {
       syncMonthSelector(cached.availableMonths);
       renderSellOutView(cached);
       refreshIcons();
     }
-    callApi('sellout.tracking', { monthKey: AppState.monthKey }, {
-      loadingText: 'Đang tải dữ liệu Sell-Out 4 SP...',
-      syncIndicator: hasWarm,
-      forceRefresh: Boolean(forceRefresh)
-    })
-      .then(function (data) {
+
+    var calls = [{ action: 'sellout.tracking', data: { monthKey: AppState.monthKey } }];
+    if (needOutlets) calls.push({ action: 'outlets.search', data: { limit: 1500 } });
+    if (needUsers) calls.push({ action: 'users.list', data: {} });
+
+    var reqPromise = calls.length === 1
+      ? callApi('sellout.tracking', { monthKey: AppState.monthKey }, {
+          loadingText: 'Đang tải dữ liệu Sell-Out...',
+          syncIndicator: hasWarm,
+          forceRefresh: Boolean(forceRefresh)
+        }).then(function (d) { return [d]; })
+      : callBatch(calls, {
+          loadingText: 'Đang tải dữ liệu Sell-Out & danh mục quán...',
+          syncIndicator: hasWarm,
+          forceRefresh: Boolean(forceRefresh)
+        });
+
+    reqPromise
+      .then(function (res) {
+        var data = res[0];
+        var idx = 1;
+        if (needOutlets && res[idx]) {
+          AppState.cache.orderOutlets = (res[idx] && res[idx].items) || [];
+          AppState.cache.orderOutletsAt = Date.now();
+          idx++;
+        }
+        if (needUsers && res[idx]) {
+          AppState.cache.users = res[idx] || [];
+        }
         AppState.cache.sellout = data;
         if (seq !== AppState.navSeq || AppState.currentView !== 'sellout') return;
         syncMonthSelector(data.availableMonths);
@@ -3682,25 +3707,85 @@
       .catch(function (err) { showToast(err.message, 'error'); });
   }
 
+  function getSellOutOutletsForActor(actorId) {
+    var data = AppState.cache.sellout || {};
+    var spMatch = (data.spRows || []).find(function (s) { return s.spUserId === actorId; });
+    if (spMatch) {
+      return {
+        isSp: true,
+        items: (spMatch.outlets || []).map(function (o) {
+          return { outletCode: o.outlet_code, outletName: o.display_name, routeCode: '' };
+        })
+      };
+    }
+    var pool = AppState.cache.orderOutlets || [];
+    var filtered = pool.filter(function (o) {
+      if (String(o.status || 'Active').toUpperCase() !== 'ACTIVE') return false;
+      if (AppState.user && AppState.user.role === 'SALES') {
+        return o.salesUserId === AppState.user.userId || o.routeCode === AppState.user.routeCode;
+      }
+      return !actorId || o.salesUserId === actorId;
+    });
+    return { isSp: false, items: filtered };
+  }
+
+  function renderSellOutOutletOptionsHtml(items, keyword) {
+    var q = String(keyword || '').trim().toLowerCase();
+    var matched = (items || []).filter(function (o) {
+      if (!q) return true;
+      return (String(o.outletCode) + ' ' + String(o.outletName) + ' ' + String(o.address || '')).toLowerCase().indexOf(q) !== -1;
+    });
+    if (!matched.length) return '<option value="">-- Không tìm thấy quán phù hợp --</option>';
+    return matched.slice(0, 200).map(function (o) {
+      return '<option value="' + escHtml(o.outletCode) + '">' + escHtml(o.outletName + ' (' + o.outletCode + ')') + '</option>';
+    }).join('');
+  }
+
   function renderSellOutView(data) {
     var perms = AppState.user.permissions;
-    var isSp = AppState.user.role === 'SP';
+    var role = AppState.user.role;
+    var isSp = role === 'SP';
+    var isSales = role === 'SALES';
+    var canSubmit = Boolean(perms.canSubmitSellOut || isSales);
     var spRows = data.spRows || [];
+    var salesSoRows = data.salesSellOutRows || [];
     var activeSkus = data.activeSellOutSkus || ['TC250', 'BIX'];
 
     var html = '<div class="p-3.5 rounded-xl bg-blue-50 border border-blue-200 text-blue-900 text-xs flex flex-wrap items-center justify-between gap-2">' +
-      '<div><b>Nguyên tắc Sell-Out 4 SP:</b> Tách biệt hoàn toàn với kho Sell-In (không trừ tồn kho NPP) • Tự động chặn nhập trùng theo <i>Ngày + SP + Quán + SKU</i>.</div>' +
+      '<div><b>Nguyên tắc Sell-Out (SP & Sales):</b> Tách biệt hoàn toàn với kho Sell-In (không trừ tồn kho NPP) • Nhân viên <b>Sales</b> và <b>SP</b> đều có thể tạo đơn Sell-Out • Chặn nhập trùng theo <i>Ngày + Nhân sự + Quán + SKU</i>.</div>' +
       (perms.canEditTargets ? '<button type="button" onclick="openCreateSpMonthModal()" class="px-3 py-1.5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold shrink-0">+ Mở kỳ tháng mới</button>' : '') +
     '</div>';
 
-    if (perms.canSubmitSellOut && spRows.length > 0) {
-      var firstSp = spRows[0];
-      var spSelectHtml = isSp
-        ? '<input type="hidden" id="so-sp" value="' + escHtml(firstSp.spUserId) + '" /><div class="px-3 py-2 text-xs font-bold bg-slate-100 border rounded-lg">' + escHtml(firstSp.spName) + '</div>'
-        : '<select id="so-sp" onchange="onSellOutSpChange(this.value)" class="w-full px-3 py-2 text-xs font-semibold border rounded-lg bg-white">' + spRows.map(function (s) { return '<option value="' + escHtml(s.spUserId) + '">' + escHtml(s.spName) + '</option>'; }).join('') + '</select>';
-      var outletOpts = (firstSp.outlets || []).map(function (o) {
-        return '<option value="' + escHtml(o.outlet_code) + '">' + escHtml(o.display_name + ' (' + o.outlet_code + ')') + '</option>';
-      }).join('');
+    if (canSubmit && (spRows.length > 0 || isSales)) {
+      var defaultActorId = '';
+      var spSelectHtml = '';
+      if (isSp && spRows.length > 0) {
+        defaultActorId = spRows[0].spUserId;
+        spSelectHtml = '<input type="hidden" id="so-sp" value="' + escHtml(defaultActorId) + '" /><div class="px-3 py-2 text-xs font-bold bg-slate-100 border rounded-lg">' + escHtml(spRows[0].spName) + '</div>';
+      } else if (isSales) {
+        defaultActorId = AppState.user.userId;
+        var myOutletsSet = {};
+        (AppState.cache.orderOutlets || []).forEach(function (o) { myOutletsSet[o.outletCode] = true; });
+        var coordSps = spRows.filter(function (sp) {
+          return (sp.outlets || []).some(function (o) { return Boolean(myOutletsSet[o.outlet_code]); });
+        });
+        spSelectHtml = '<select id="so-sp" onchange="onSellOutSpChange(this.value)" class="w-full px-3 py-2 text-xs font-semibold border rounded-lg bg-white">' +
+          '<option value="' + escHtml(AppState.user.userId) + '" selected>' + escHtml(AppState.user.fullName) + ' (Sales • ' + escHtml(AppState.user.routeCode) + ')</option>' +
+          (coordSps.length ? '<optgroup label="Hoặc nhập hộ SP phụ trách quán trong tuyến">' + coordSps.map(function (s) {
+            return '<option value="' + escHtml(s.spUserId) + '">' + escHtml(s.spName) + ' (SP)</option>';
+          }).join('') + '</optgroup>' : '') +
+        '</select>';
+      } else {
+        defaultActorId = spRows.length > 0 ? spRows[0].spUserId : AppState.user.userId;
+        var salesUsersList = (AppState.cache.users || []).filter(function (u) { return u.role === 'SALES' && u.status === 'ACTIVE'; });
+        spSelectHtml = '<select id="so-sp" onchange="onSellOutSpChange(this.value)" class="w-full px-3 py-2 text-xs font-semibold border rounded-lg bg-white">' +
+          '<optgroup label="Sales Promoter (SP)">' + spRows.map(function (s) { return '<option value="' + escHtml(s.spUserId) + '">' + escHtml(s.spName) + ' (SP)</option>'; }).join('') + '</optgroup>' +
+          (salesUsersList.length ? '<optgroup label="Nhân viên Sales">' + salesUsersList.map(function (u) { return '<option value="' + escHtml(u.userId) + '">' + escHtml(u.fullName) + ' (Sales • ' + escHtml(u.routeCode) + ')</option>'; }).join('') + '</optgroup>' : '') +
+        '</select>';
+      }
+
+      var outletBundle = getSellOutOutletsForActor(defaultActorId);
+      var outletOpts = renderSellOutOutletOptionsHtml(outletBundle.items, '');
 
       var skuInputsHtml = activeSkus.map(function (sc) {
         var label = sc === 'BIX' ? 'Bivina (BIX)' : sc;
@@ -3709,11 +3794,13 @@
       }).join('');
 
       html += '<div class="card p-5 border-emerald-200">' +
-        '<h3 class="text-sm font-extrabold text-emerald-900 mb-3 flex items-center gap-2"><i data-lucide="edit-3" class="w-4 h-4"></i>Nhập nhanh Sell-Out hằng ngày</h3>' +
+        '<h3 class="text-sm font-extrabold text-emerald-900 mb-3 flex items-center gap-2"><i data-lucide="edit-3" class="w-4 h-4"></i>Nhập nhanh Sell-Out hằng ngày ' + (isSales ? '<span class="badge badge-role-sales">Sales</span>' : '') + '</h3>' +
         '<form onsubmit="submitDailySellOutForm(event)" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">' +
           '<div><label class="block text-[11px] font-semibold text-slate-600 mb-1">Ngày bán</label><input type="date" id="so-date" value="' + todayInputDate() + '" required class="w-full px-3 py-2 text-xs border rounded-lg" /></div>' +
-          '<div><label class="block text-[11px] font-semibold text-slate-600 mb-1">Sales Promoter</label>' + spSelectHtml + '</div>' +
-          '<div><label class="block text-[11px] font-semibold text-slate-600 mb-1">Quán phụ trách</label><select id="so-outlet" required class="w-full px-3 py-2 text-xs font-semibold border rounded-lg bg-white">' + outletOpts + '</select></div>' +
+          '<div><label class="block text-[11px] font-semibold text-slate-600 mb-1">Nhân sự (SP / Sales)</label>' + spSelectHtml + '</div>' +
+          '<div><label class="block text-[11px] font-semibold text-slate-600 mb-1">Quán / Điểm bán</label>' +
+            '<input type="text" id="so-outlet-search" oninput="filterSellOutOutlets(this.value)" placeholder="Tìm nhanh tên / mã quán..." class="' + (outletBundle.isSp ? 'hidden ' : '') + 'w-full px-2.5 py-1.5 mb-1 text-[11px] border border-slate-200 rounded-lg bg-slate-50" />' +
+            '<select id="so-outlet" required class="w-full px-3 py-2 text-xs font-semibold border rounded-lg bg-white">' + outletOpts + '</select></div>' +
           skuInputsHtml +
           '<div><button type="submit" class="w-full py-2 px-4 rounded-lg bg-[#004D2C] hover:bg-[#1B6B46] text-white text-xs font-bold shadow flex items-center justify-center gap-1.5"><i data-lucide="save" class="w-4 h-4"></i><span>Lưu Sell-Out</span></button></div>' +
           '<div class="sm:col-span-2 lg:col-span-6"><input type="text" id="so-note" placeholder="Ghi chú thêm (tùy chọn)..." class="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-slate-50" /></div>' +
@@ -3722,12 +3809,21 @@
 
     var tot = data.totals || {};
     html += '<div class="card overflow-hidden">' +
-      '<div class="px-4 py-3 border-b flex items-center justify-between"><h3 class="text-sm font-bold text-slate-800">Tracking Sell-Out 4 SP — Tháng ' + escHtml(data.monthKey) + '</h3><span class="text-xs font-bold text-emerald-800">Đạt: ' + fmtNum(tot.totalActual) + ' / ' + fmtNum(tot.totalTarget) + ' thùng (' + fmtNum(tot.pctTotal, 1) + '%)</span></div>' +
+      '<div class="px-4 py-3 border-b flex flex-wrap items-center justify-between gap-2"><h3 class="text-sm font-bold text-slate-800">Tracking Sell-Out 4 SP — Tháng ' + escHtml(data.monthKey) + '</h3><span class="text-xs font-bold text-emerald-800">SP đạt: ' + fmtNum(tot.totalActual) + ' / ' + fmtNum(tot.totalTarget) + ' thùng (' + fmtNum(tot.pctTotal, 1) + '%)' + (tot.salesTotalActual > 0 ? ' • Sales thêm: +' + fmtNum(tot.salesTotalActual) + ' th' : '') + '</span></div>' +
       '<div class="table-scroll"><table class="w-full text-left border-collapse"><thead class="bg-[#004D2C] text-white text-[11px] uppercase"><tr><th class="px-3.5 py-2.5">SP</th><th class="px-3.5 py-2.5">Quán phụ trách</th><th class="px-3 py-2.5 text-right">TC250 (SO/CT)</th><th class="px-3 py-2.5 text-right">% TC250</th><th class="px-3 py-2.5 text-right">Bivina (SO/CT)</th><th class="px-3 py-2.5 text-right">% Bivina</th><th class="px-3 py-2.5 text-right">Tổng (SO/CT)</th><th class="px-3 py-2.5 text-right">% Tổng</th>' + (perms.canEditTargets ? '<th class="px-3 py-2.5 text-right">Sửa</th>' : '') + '</tr></thead><tbody>' +
       spRows.map(function (s) {
         return '<tr class="border-t border-slate-100 text-xs hover:bg-slate-50/70"><td class="px-3.5 py-2.5 font-bold">' + escHtml(s.spName) + '</td><td class="px-3.5 py-2.5">' + escHtml(s.assignedOutletsText) + '</td><td class="px-3 py-2.5 text-right">' + fmtNum(s.actualTc250) + ' / ' + fmtNum(s.targetTc250) + '</td><td class="px-3 py-2.5 text-right font-bold text-emerald-700">' + fmtNum(s.pctTc250, 1) + '%</td><td class="px-3 py-2.5 text-right">' + fmtNum(s.actualBix) + ' / ' + fmtNum(s.targetBix) + '</td><td class="px-3 py-2.5 text-right font-bold text-blue-700">' + fmtNum(s.pctBix, 1) + '%</td><td class="px-3 py-2.5 text-right font-extrabold">' + fmtNum(s.totalActual) + ' / ' + fmtNum(s.totalTarget) + '</td><td class="px-3 py-2.5 text-right font-extrabold text-amber-700">' + fmtNum(s.pctTotal, 1) + '%</td>' +
           (perms.canEditTargets ? '<td class="px-3 py-2.5 text-right"><button type="button" onclick="openEditSpTargetModal(\'' + escHtml(s.spUserId) + '\')" class="px-2 py-1 rounded border text-[11px] font-semibold">Sửa</button></td>' : '') + '</tr>';
       }).join('') + '</tbody></table></div></div>';
+
+    if (salesSoRows.length > 0) {
+      html += '<div class="card overflow-hidden">' +
+        '<div class="px-4 py-3 border-b flex items-center justify-between"><h3 class="text-sm font-bold text-slate-800">Sell-Out do nhân viên Sales ghi nhận — Tháng ' + escHtml(data.monthKey) + '</h3><span class="text-xs font-bold text-blue-800">Tổng Sales SO: ' + fmtNum(tot.salesTotalActual) + ' thùng</span></div>' +
+        '<div class="table-scroll"><table class="w-full text-left border-collapse"><thead class="bg-slate-800 text-white text-[11px] uppercase"><tr><th class="px-3.5 py-2.5">Nhân viên Sales</th><th class="px-3.5 py-2.5">Tuyến / Kênh</th><th class="px-3.5 py-2.5 text-right">TC250 (th)</th><th class="px-3.5 py-2.5 text-right">Bivina (th)</th><th class="px-3.5 py-2.5 text-right">Tổng SO (th)</th><th class="px-3.5 py-2.5 text-right">Số lượt nhập</th></tr></thead><tbody>' +
+        salesSoRows.map(function (sr) {
+          return '<tr class="border-t border-slate-100 text-xs hover:bg-slate-50/70"><td class="px-3.5 py-2.5 font-bold">' + escHtml(sr.salesName) + '</td><td class="px-3.5 py-2.5">' + escHtml(sr.routeCode) + ' (' + escHtml(sr.channel) + ')</td><td class="px-3.5 py-2.5 text-right font-semibold text-emerald-700">' + fmtNum(sr.actualTc250) + '</td><td class="px-3.5 py-2.5 text-right font-semibold text-blue-700">' + fmtNum(sr.actualBix) + '</td><td class="px-3.5 py-2.5 text-right font-extrabold">' + fmtNum(sr.totalActual) + '</td><td class="px-3.5 py-2.5 text-right text-slate-600">' + fmtNum(sr.entriesCount) + '</td></tr>';
+        }).join('') + '</tbody></table></div></div>';
+    }
 
     html += '<div class="card overflow-hidden"><div class="px-4 py-3 border-b"><h3 class="text-sm font-bold text-slate-800">Nhật ký Sell-Out hằng ngày (' + (data.logs || []).length + ' dòng)</h3></div>' + renderSellOutLogsTableHtml(data.logs || []) + '</div>';
     document.getElementById('view-container').innerHTML = html;
@@ -3735,19 +3831,34 @@
 
   function renderSellOutLogsTableHtml(logs) {
     if (!logs || !logs.length) return '<div class="p-8 text-center text-sm text-slate-500">Chưa có bản ghi Sell-Out trong tháng này.</div>';
-    var canVoid = AppState.user.permissions.canSubmitSellOut;
-    return '<div class="table-scroll"><table class="w-full text-left border-collapse"><thead class="bg-slate-50 text-[11px] uppercase text-slate-500 border-b"><tr><th class="px-3.5 py-2.5">Ngày / Tuần</th><th class="px-3.5 py-2.5">SP</th><th class="px-3.5 py-2.5">Quán</th><th class="px-3.5 py-2.5 text-center">SKU</th><th class="px-3.5 py-2.5 text-right">SO (thùng)</th><th class="px-3.5 py-2.5 text-center">Trạng thái</th><th class="px-3.5 py-2.5">Ghi chú</th>' + (canVoid ? '<th class="px-3.5 py-2.5 text-right">Thao tác</th>' : '') + '</tr></thead><tbody>' +
+    var canVoid = Boolean(AppState.user.permissions.canSubmitSellOut || AppState.user.role === 'SALES');
+    return '<div class="table-scroll"><table class="w-full text-left border-collapse"><thead class="bg-slate-50 text-[11px] uppercase text-slate-500 border-b"><tr><th class="px-3.5 py-2.5">Ngày / Tuần</th><th class="px-3.5 py-2.5">Nhân sự (SP / Sales)</th><th class="px-3.5 py-2.5">Quán</th><th class="px-3.5 py-2.5 text-center">SKU</th><th class="px-3.5 py-2.5 text-right">SO (thùng)</th><th class="px-3.5 py-2.5 text-center">Trạng thái</th><th class="px-3.5 py-2.5">Ghi chú</th>' + (canVoid ? '<th class="px-3.5 py-2.5 text-right">Thao tác</th>' : '') + '</tr></thead><tbody>' +
       logs.map(function (l) {
-        var allowVoidRow = canVoid && l.status === 'OK' && (AppState.user.role !== 'SP' || l.spUserId === AppState.user.userId);
-        return '<tr class="border-t border-slate-100 text-xs ' + (l.status === 'VOID' ? 'opacity-50' : '') + '"><td class="px-3.5 py-2 whitespace-nowrap font-semibold">' + escHtml(l.saleDate) + ' (' + escHtml(l.weekCode) + ')</td><td class="px-3.5 py-2">' + escHtml(l.spName) + '</td><td class="px-3.5 py-2 font-medium">' + escHtml(l.outletName) + '</td><td class="px-3.5 py-2 text-center"><span class="badge ' + (l.skuCode === 'TC250' ? 'badge-ok' : 'badge-approved') + '">' + (l.skuCode === 'BIX' ? 'Bivina' : escHtml(l.skuCode)) + '</span></td><td class="px-3.5 py-2 text-right font-extrabold">' + fmtNum(l.qtyCases) + '</td><td class="px-3.5 py-2 text-center">' + statusBadgeHtml(l.status) + '</td><td class="px-3.5 py-2 text-[11px] text-slate-500">' + escHtml(l.note || '—') + '</td>' + (canVoid ? '<td class="px-3.5 py-2 text-right">' + (allowVoidRow ? '<button type="button" onclick="handleVoidSellOut(\'' + escHtml(l.sellOutId) + '\')" class="px-2 py-1 rounded bg-red-50 text-red-700 border border-red-200 text-[11px] font-semibold">Void</button>' : '—') + '</td>' : '') + '</tr>';
+        var isOwner = l.spUserId === AppState.user.userId || l.createdBy === AppState.user.userId;
+        var allowVoidRow = canVoid && l.status === 'OK' && ((AppState.user.role !== 'SP' && AppState.user.role !== 'SALES') || isOwner);
+        var rBadge = l.actorRole === 'SALES' ? ' <span class="badge badge-role-sales" style="font-size:9px;padding:1px 5px">SALES</span>' : '';
+        return '<tr class="border-t border-slate-100 text-xs ' + (l.status === 'VOID' ? 'opacity-50' : '') + '"><td class="px-3.5 py-2 whitespace-nowrap font-semibold">' + escHtml(l.saleDate) + ' (' + escHtml(l.weekCode) + ')</td><td class="px-3.5 py-2">' + escHtml(l.spName) + rBadge + '</td><td class="px-3.5 py-2 font-medium">' + escHtml(l.outletName) + '</td><td class="px-3.5 py-2 text-center"><span class="badge ' + (l.skuCode === 'TC250' ? 'badge-ok' : 'badge-approved') + '">' + (l.skuCode === 'BIX' ? 'Bivina' : escHtml(l.skuCode)) + '</span></td><td class="px-3.5 py-2 text-right font-extrabold">' + fmtNum(l.qtyCases) + '</td><td class="px-3.5 py-2 text-center">' + statusBadgeHtml(l.status) + '</td><td class="px-3.5 py-2 text-[11px] text-slate-500">' + escHtml(l.note || '—') + '</td>' + (canVoid ? '<td class="px-3.5 py-2 text-right">' + (allowVoidRow ? '<button type="button" onclick="handleVoidSellOut(\'' + escHtml(l.sellOutId) + '\')" class="px-2 py-1 rounded bg-red-50 text-red-700 border border-red-200 text-[11px] font-semibold">Void</button>' : '—') + '</td>' : '') + '</tr>';
       }).join('') + '</tbody></table></div>';
   }
 
-  window.onSellOutSpChange = function (spUserId) {
-    var sp = (AppState.cache.sellout.spRows || []).find(function (s) { return s.spUserId === spUserId; });
+  window.onSellOutSpChange = function (actorId) {
     var sel = document.getElementById('so-outlet');
-    if (!sp || !sel) return;
-    sel.innerHTML = (sp.outlets || []).map(function (o) { return '<option value="' + escHtml(o.outlet_code) + '">' + escHtml(o.display_name + ' (' + o.outlet_code + ')') + '</option>'; }).join('');
+    var searchInp = document.getElementById('so-outlet-search');
+    if (!sel) return;
+    var bundle = getSellOutOutletsForActor(actorId);
+    if (searchInp) {
+      searchInp.value = '';
+      searchInp.classList.toggle('hidden', bundle.isSp);
+    }
+    sel.innerHTML = renderSellOutOutletOptionsHtml(bundle.items, '');
+  };
+
+  window.filterSellOutOutlets = function (kw) {
+    var spEl = document.getElementById('so-sp');
+    var sel = document.getElementById('so-outlet');
+    if (!spEl || !sel) return;
+    var bundle = getSellOutOutletsForActor(spEl.value);
+    sel.innerHTML = renderSellOutOutletOptionsHtml(bundle.items, kw);
   };
 
   window.submitDailySellOutForm = function (e) {
