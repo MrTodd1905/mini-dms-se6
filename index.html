@@ -445,10 +445,13 @@
       orderId: '',
       outletName: '',
       stream: null,
+      watchId: null,
+      watchTimer: null,
       imageBase64: '',
       gpsLat: null,
       gpsLng: null,
       gpsAccuracy: null,
+      gpsSamples: 0,
       gpsStatus: 'idle',
       gpsError: ''
     }
@@ -606,8 +609,8 @@
 
   function statusBadgeHtml(status) {
     var map = {
-      PENDING: ['badge-pending', 'Chờ duyệt'],
-      APPROVED: ['badge-approved', 'Đã duyệt'],
+      PENDING: ['badge-pending', 'Chờ chụp ảnh giao'],
+      APPROVED: ['badge-approved', 'Chờ chụp ảnh giao'],
       DELIVERED: ['badge-delivered', 'Đã giao đủ'],
       PARTIAL_DELIVERED: ['badge-partial', 'Giao 1 phần'],
       CANCELLED: ['badge-cancelled', 'Đã hủy'],
@@ -659,8 +662,21 @@
   }
 
   // ==========================================================================
-  // MODAL CONTROLS (TỰ TẮT CAMERA KHI ĐÓNG MODAL)
+  // MODAL CONTROLS (TỰ TẮT CAMERA & GPS WATCH KHI ĐÓNG MODAL)
   // ==========================================================================
+  function stopGpsWatch() {
+    if (AppState.podState) {
+      if (AppState.podState.watchId !== null && navigator.geolocation) {
+        try { navigator.geolocation.clearWatch(AppState.podState.watchId); } catch (e) {}
+        AppState.podState.watchId = null;
+      }
+      if (AppState.podState.watchTimer) {
+        clearTimeout(AppState.podState.watchTimer);
+        AppState.podState.watchTimer = null;
+      }
+    }
+  }
+
   function stopActiveCamera() {
     if (AppState.podState && AppState.podState.stream) {
       try {
@@ -672,6 +688,7 @@
 
   window.openModal = function (title, bodyHtml, maxWidthClass) {
     stopActiveCamera();
+    stopGpsWatch();
     var root = document.getElementById('modal-root');
     var dlg = document.getElementById('modal-dialog');
     document.getElementById('modal-title').textContent = title;
@@ -683,6 +700,7 @@
 
   window.closeModal = function () {
     stopActiveCamera();
+    stopGpsWatch();
     document.getElementById('modal-root').classList.add('hidden');
     document.getElementById('modal-body').innerHTML = '';
   };
@@ -949,7 +967,7 @@
         '<div class="flex items-center justify-between"><span class="text-xs font-semibold text-slate-500 uppercase">Sản lượng đã giao (Sell-In)</span><i data-lucide="truck" class="w-4 h-4 text-emerald-700"></i></div>' +
         '<div class="text-2xl font-extrabold text-slate-900 mt-2">' + fmtNum(k.deliveredCases) + ' <span class="text-sm font-medium text-slate-500">thùng</span></div>' +
         '<div class="text-xs text-emerald-700 font-semibold mt-1">' + fmtVnd(k.deliveredRevenueVnd) + '</div>' +
-        '<div class="text-[11px] text-slate-500 mt-1.5 flex items-center gap-2"><span class="badge badge-pending">' + k.pendingOrders + ' chờ duyệt</span><span class="badge badge-approved">' + k.approvedOrders + ' chờ giao</span></div>' +
+        '<div class="text-[11px] text-slate-500 mt-1.5 flex items-center gap-2"><span class="badge badge-delivered">' + k.completedOrders + ' đơn đã giao</span><span class="badge badge-pending">' + (k.pendingOrders + k.approvedOrders) + ' chờ chụp ảnh giao</span></div>' +
       '</div>' +
 
       '<div class="card p-4">' +
@@ -1112,7 +1130,7 @@
   }
 
   function renderOrdersView() {
-    var statuses = [['', 'Tất cả'], ['PENDING', 'Chờ duyệt'], ['APPROVED', 'Đã duyệt'], ['DELIVERED', 'Giao đủ'], ['PARTIAL_DELIVERED', 'Giao 1 phần'], ['CANCELLED', 'Đã hủy']];
+    var statuses = [['', 'Tất cả'], ['DELIVERED', 'Đã giao đủ'], ['PARTIAL_DELIVERED', 'Giao 1 phần'], ['PENDING', 'Chờ chụp ảnh giao'], ['CANCELLED', 'Đã hủy']];
     var html = '<div class="card p-4 space-y-3">' +
       '<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">' +
         '<div class="relative flex-1 max-w-md">' +
@@ -1121,7 +1139,7 @@
         '</div>' +
         '<div class="flex items-center gap-2">' +
           '<button type="button" onclick="applyOrderSearch()" class="px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold hover:bg-slate-50">Lọc</button>' +
-          '<button type="button" onclick="openCreateOrderModal()" class="px-4 py-2 rounded-lg bg-[#004D2C] hover:bg-[#1B6B46] text-white text-xs font-bold shadow flex items-center gap-1.5"><i data-lucide="plus" class="w-4 h-4"></i><span>Tạo Đơn Sell-In</span></button>' +
+          '<button type="button" onclick="openCreateOrderModal()" class="px-4 py-2 rounded-lg bg-[#004D2C] hover:bg-[#1B6B46] text-white text-xs font-bold shadow flex items-center gap-1.5"><i data-lucide="camera" class="w-4 h-4"></i><span>Lên Đơn & Chụp Ảnh</span></button>' +
         '</div>' +
       '</div>' +
       '<div class="flex flex-wrap gap-1.5">' + statuses.map(function (st) {
@@ -1155,11 +1173,8 @@
       }
 
       var actions = '';
-      if (o.status === 'PENDING' && perms.canApproveOrder) {
-        actions += '<button type="button" onclick="handleApproveOrder(\'' + escHtml(o.orderId) + '\')" class="px-2 py-1 rounded bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-semibold">Duyệt</button>';
-      }
       if ((o.status === 'PENDING' || o.status === 'APPROVED') && perms.canConfirmDelivery) {
-        actions += '<button type="button" onclick="openDeliveryModal(\'' + escHtml(o.orderId) + '\')" class="px-2 py-1 rounded bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-semibold flex items-center gap-1"><i data-lucide="camera" class="w-3 h-3"></i>Giao hàng</button>';
+        actions += '<button type="button" onclick="openDeliveryModal(\'' + escHtml(o.orderId) + '\')" class="px-2.5 py-1 rounded bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-semibold flex items-center gap-1"><i data-lucide="camera" class="w-3 h-3"></i>Chụp ảnh & Giao</button>';
       }
       if ((o.status === 'PENDING' && perms.canCancelOrder) || (o.status === 'APPROVED' && perms.canApproveOrder)) {
         actions += '<button type="button" onclick="openCancelOrderModal(\'' + escHtml(o.orderId) + '\')" class="px-2 py-1 rounded bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-[11px] font-semibold">Hủy</button>';
@@ -1188,10 +1203,14 @@
   }
 
   window.openPodPreviewModal = function (orderId, outletName, thumbUrl, driveUrl, mapsUrl, lat, lng) {
+    var embedUrl = (lat && lng) ? ('https://maps.google.com/maps?q=' + encodeURIComponent(lat + ',' + lng) + '&z=16&output=embed') : '';
     var body = '<div class="space-y-4">' +
-      '<div class="rounded-xl overflow-hidden border border-slate-200 bg-slate-900 flex items-center justify-center min-h-[240px]">' +
-        '<img src="' + escHtml(thumbUrl) + '" alt="Ảnh giao hàng ' + escHtml(orderId) + '" class="max-h-[60vh] w-auto object-contain" onerror="this.alt=\'Bấm nút Mở trên Google Drive bên dưới để xem ảnh gốc\'" />' +
+      '<div class="rounded-xl overflow-hidden border border-slate-200 bg-slate-900 flex items-center justify-center min-h-[220px]">' +
+        '<img src="' + escHtml(thumbUrl) + '" alt="Ảnh giao hàng ' + escHtml(orderId) + '" class="max-h-[45vh] w-auto object-contain" onerror="this.alt=\'Bấm nút Mở ảnh gốc (Drive) bên dưới để xem\'" />' +
       '</div>' +
+      (embedUrl
+        ? '<div class="rounded-xl overflow-hidden border border-slate-200"><iframe src="' + embedUrl + '" class="w-full h-48 border-0" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe></div>'
+        : '') +
       '<div class="flex flex-wrap items-center justify-between gap-2 text-xs">' +
         '<div><b>' + escHtml(orderId) + '</b> — ' + escHtml(outletName) +
           (lat && lng ? '<div class="text-slate-500 font-mono mt-0.5">GPS: ' + escHtml(lat) + ', ' + escHtml(lng) + '</div>' : '') +
@@ -1212,7 +1231,41 @@
     loadOrdersView();
   };
 
-  // --- TẠO ĐƠN HÀNG ---
+  // Khối giao diện Camera trực tiếp + GPS vệ tinh + Bản đồ xem trước (dùng chung cho Lên đơn 1 bước & Giao đơn đặt trước)
+  function buildPodCameraBlockHtml(podRequired) {
+    var isInsideGasIframe = !window.MINI_DMS_API_URL;
+    return '<div id="pod-capture-wrapper" class="border-2 border-emerald-200 rounded-xl p-3.5 bg-emerald-50/30 space-y-3">' +
+      '<div class="flex flex-wrap items-center justify-between gap-2">' +
+        '<div class="text-xs font-extrabold text-emerald-900 flex items-center gap-1.5"><i data-lucide="camera" class="w-4 h-4"></i>Chụp Ảnh Giao Hàng Hiện Trường & GPS ' + (podRequired ? '<span class="text-red-600">*</span>' : '<span class="text-slate-400 font-normal">(Tùy chọn)</span>') + '</div>' +
+        '<span class="text-[10px] px-2 py-0.5 rounded-full bg-red-100 text-red-800 font-bold">Chỉ Camera trực tiếp • Cấm tải ảnh</span>' +
+      '</div>' +
+      (isInsideGasIframe
+        ? '<div class="p-2.5 rounded-lg bg-amber-50 border border-amber-300 text-[11px] text-amber-900">Link <code>script.google.com</code> bị trình duyệt khóa Camera/GPS. Hãy mở bản App PWA: <a href="' + PWA_PUBLIC_URL + '" target="_blank" class="underline font-bold text-blue-700">' + PWA_PUBLIC_URL + '</a></div>'
+        : '') +
+      '<div id="pod-gps-bar" class="p-2.5 rounded-lg bg-white border border-slate-200 flex items-center justify-between gap-2 text-xs">' +
+        '<div class="flex items-center gap-2 text-slate-600"><div class="spinner" style="width:14px;height:14px"></div><span>Đang dò vệ tinh GPS độ chính xác cao...</span></div>' +
+        '<button type="button" onclick="acquireDeliveryGps()" class="px-2.5 py-1 rounded border text-[11px] font-semibold hover:bg-slate-50">Khóa lại GPS</button>' +
+      '</div>' +
+      '<div id="pod-gps-map-box" class="hidden rounded-lg overflow-hidden border border-slate-200"></div>' +
+      '<div class="camera-stage" id="pod-camera-stage">' +
+        '<video id="pod-video" autoplay playsinline muted class="hidden"></video>' +
+        '<img id="pod-preview-img" class="hidden" alt="Ảnh hiện trường đã chụp" />' +
+        '<div id="pod-placeholder" class="text-center text-slate-300 p-4 space-y-2">' +
+          '<i data-lucide="camera" class="w-10 h-10 mx-auto text-emerald-400"></i>' +
+          '<div class="text-xs font-medium">Bấm "Mở Camera hiện trường" để chụp trực tiếp tại điểm bán</div>' +
+          '<div class="text-[10px] text-slate-400">Ảnh tự đóng dấu Tên quán + Thời gian + Tọa độ GPS</div>' +
+        '</div>' +
+      '</div>' +
+      '<canvas id="pod-canvas" class="hidden"></canvas>' +
+      '<div class="flex flex-wrap gap-2 justify-center">' +
+        '<button type="button" id="btn-open-cam" onclick="startLiveDeliveryCamera()" class="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5"><i data-lucide="video" class="w-4 h-4"></i><span>Mở Camera hiện trường</span></button>' +
+        '<button type="button" id="btn-snap-cam" onclick="captureLiveDeliveryPhoto()" class="hidden px-5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow flex items-center gap-1.5"><i data-lucide="aperture" class="w-4 h-4"></i><span>Chụp ảnh giao hàng</span></button>' +
+        '<button type="button" id="btn-retake-cam" onclick="startLiveDeliveryCamera()" class="hidden px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold flex items-center gap-1.5"><i data-lucide="rotate-ccw" class="w-4 h-4"></i><span>Chụp lại</span></button>' +
+      '</div>' +
+    '</div>';
+  }
+
+  // --- TẠO ĐƠN HÀNG TRỰC TIẾP 1 BƯỚC (LÊN ĐƠN + CHỤP HÌNH, KHÔNG CẦN SUP DUYỆT) ---
   window.openCreateOrderModal = function () {
     Promise.all([
       callApi('outlets.search', { limit: 1500 }, { loadingText: 'Đang tải danh mục điểm bán & tồn kho...' }),
@@ -1221,6 +1274,22 @@
       AppState.cache.outlets = res[0].items || [];
       AppState.cache.inventory = res[1];
       var products = (res[1] && res[1].items) ? res[1].items : [];
+      var podRequired = AppState.appConfig.podRequiredForDelivery !== false;
+
+      AppState.podState = {
+        orderId: 'GIAO-NGAY',
+        outletName: 'Điểm bán SE6',
+        stream: null,
+        watchId: null,
+        watchTimer: null,
+        imageBase64: '',
+        gpsLat: null,
+        gpsLng: null,
+        gpsAccuracy: null,
+        gpsSamples: 0,
+        gpsStatus: 'loading',
+        gpsError: ''
+      };
 
       var outletOptions = AppState.cache.outlets.slice(0, 150).map(function (o) {
         return '<option value="' + escHtml(o.outletCode) + '">' + escHtml(o.outletCode + ' — ' + o.outletName + ' [' + o.routeCode + ' | ' + o.channelGroup + ']') + '</option>';
@@ -1228,32 +1297,73 @@
 
       var skuRows = products.map(function (p) {
         return '<tr class="border-t border-slate-100">' +
-          '<td class="py-2 pr-2"><div class="text-xs font-bold text-slate-800">' + escHtml(p.skuCode) + (p.isNewOutletKpi ? ' <span class="badge badge-ok" style="font-size:9px;padding:1px 5px">KPI Mở mới</span>' : '') + '</div><div class="text-[11px] text-slate-500">' + escHtml(p.skuName) + '</div></td>' +
-          '<td class="py-2 px-2 text-right text-xs font-semibold ' + (p.isLowStock ? 'text-red-600' : 'text-emerald-700') + '">' + fmtNum(p.stockAvailable) + '</td>' +
-          '<td class="py-2 px-2 text-right text-xs text-slate-600">' + fmtVnd(p.casePriceVnd) + '</td>' +
-          '<td class="py-2 pl-2 w-28"><input type="number" min="0" max="' + p.stockAvailable + '" step="1" value="0" data-order-sku="' + escHtml(p.skuCode) + '" data-price="' + p.casePriceVnd + '" data-avail="' + p.stockAvailable + '" oninput="recalcOrderModalTotal()" class="w-full px-2 py-1.5 text-right text-sm font-bold border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-600" /></td>' +
+          '<td class="py-1.5 pr-2"><div class="text-xs font-bold text-slate-800">' + escHtml(p.skuCode) + (p.isNewOutletKpi ? ' <span class="badge badge-ok" style="font-size:9px;padding:1px 5px">KPI Mở mới</span>' : '') + '</div><div class="text-[10px] text-slate-500">' + escHtml(p.skuName) + '</div></td>' +
+          '<td class="py-1.5 px-2 text-right text-xs font-semibold ' + (p.isLowStock ? 'text-red-600' : 'text-emerald-700') + '">' + fmtNum(p.stockAvailable) + '</td>' +
+          '<td class="py-1.5 px-2 text-right text-xs text-slate-600">' + fmtVnd(p.casePriceVnd) + '</td>' +
+          '<td class="py-1.5 pl-2 w-24"><input type="number" min="0" max="' + p.stockAvailable + '" step="1" value="0" data-order-sku="' + escHtml(p.skuCode) + '" data-price="' + p.casePriceVnd + '" data-avail="' + p.stockAvailable + '" oninput="recalcOrderModalTotal()" class="w-full px-2 py-1 text-right text-sm font-bold border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-600" /></td>' +
         '</tr>';
       }).join('');
 
-      var body = '<form id="create-order-form" onsubmit="submitCreateOrder(event)" class="space-y-4">' +
-        '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' +
+      var body = '<form id="create-order-form" onsubmit="submitCreateOrder(event)" class="space-y-3.5">' +
+        '<div class="grid grid-cols-2 gap-2">' +
+          '<label id="lbl-co-direct" class="flex items-center gap-2 p-2.5 rounded-xl border-2 border-emerald-600 bg-emerald-50 cursor-pointer">' +
+            '<input type="radio" name="coMode" value="DIRECT" checked onchange="toggleCreateOrderMode(\'DIRECT\')" />' +
+            '<div><div class="text-xs font-extrabold text-emerald-900">Lên đơn & Chụp ảnh Giao ngay</div><div class="text-[10px] text-emerald-700">1 bước xong luôn • Không cần SUP duyệt</div></div>' +
+          '</label>' +
+          '<label id="lbl-co-preorder" class="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 bg-white cursor-pointer">' +
+            '<input type="radio" name="coMode" value="PREORDER" onchange="toggleCreateOrderMode(\'PREORDER\')" />' +
+            '<div><div class="text-xs font-bold text-slate-800">Đặt trước (Chụp ảnh sau)</div><div class="text-[10px] text-slate-500">Giữ kho trước, giao xong chụp ảnh sau</div></div>' +
+          '</label>' +
+        '</div>' +
+
+        '<div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">' +
           '<div><label class="block text-xs font-semibold text-slate-600 mb-1">Tìm nhanh điểm bán (' + AppState.cache.outlets.length + ' quán)</label>' +
-            '<input type="text" id="co-outlet-filter" oninput="filterCreateOrderOutlets(this.value)" placeholder="Gõ mã, tên quán, địa chỉ..." class="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg" /></div>' +
-          '<div><label class="block text-xs font-semibold text-slate-600 mb-1">Ngày đơn hàng</label>' +
-            '<input type="date" id="co-date" value="' + todayInputDate() + '" required class="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg" /></div>' +
+            '<input type="text" id="co-outlet-filter" oninput="filterCreateOrderOutlets(this.value)" placeholder="Gõ mã, tên quán, địa chỉ..." class="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg" /></div>' +
+          '<div><label class="block text-xs font-semibold text-slate-600 mb-1">Ngày giao / bán</label>' +
+            '<input type="date" id="co-date" value="' + todayInputDate() + '" required class="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg" /></div>' +
         '</div>' +
-        '<div><label class="block text-xs font-semibold text-slate-600 mb-1">Chọn Điểm bán (Outlet)</label>' +
-          '<select id="co-outlet" required class="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"><option value="">-- Chọn điểm bán --</option>' + outletOptions + '</select></div>' +
+        '<div><label class="block text-xs font-semibold text-slate-600 mb-1">Chọn Điểm bán (Outlet) <span class="text-red-500">*</span></label>' +
+          '<select id="co-outlet" required onchange="onCreateOrderOutletChange(this.value)" class="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"><option value="">-- Chọn điểm bán --</option>' + outletOptions + '</select></div>' +
+
         '<div class="border border-slate-200 rounded-xl p-3 bg-slate-50/50">' +
-          '<div class="text-xs font-bold text-slate-700 mb-2">Chọn số thùng đặt mua (tự động giữ chỗ tồn kho)</div>' +
-          '<div class="table-scroll"><table class="w-full text-left"><thead class="text-[11px] text-slate-500"><tr><th>SKU</th><th class="text-right px-2">Khả dụng</th><th class="text-right px-2">Đơn giá</th><th class="text-right pl-2">SL đặt</th></tr></thead><tbody>' + skuRows + '</tbody></table></div>' +
-          '<div class="mt-3 pt-2.5 border-t border-slate-200 flex items-center justify-between text-xs"><span>Tổng cộng: <b id="co-total-cases">0</b> thùng</span><span class="text-sm font-extrabold text-emerald-800" id="co-total-vnd">0 ₫</span></div>' +
+          '<div class="text-xs font-bold text-slate-700 mb-1.5">Chọn số thùng bán ra</div>' +
+          '<div class="table-scroll"><table class="w-full text-left"><thead class="text-[11px] text-slate-500"><tr><th>SKU</th><th class="text-right px-2">Khả dụng</th><th class="text-right px-2">Đơn giá</th><th class="text-right pl-2">SL thùng</th></tr></thead><tbody>' + skuRows + '</tbody></table></div>' +
+          '<div class="mt-2.5 pt-2 border-t border-slate-200 flex items-center justify-between text-xs"><span>Tổng cộng: <b id="co-total-cases">0</b> thùng</span><span class="text-sm font-extrabold text-emerald-800" id="co-total-vnd">0 ₫</span></div>' +
         '</div>' +
-        '<div><label class="block text-xs font-semibold text-slate-600 mb-1">Ghi chú đơn hàng</label><input type="text" id="co-note" placeholder="VD: Giao buổi sáng..." class="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg" /></div>' +
-        '<div class="flex justify-end gap-2 pt-2"><button type="button" onclick="closeModal()" class="px-4 py-2 rounded-lg border border-slate-300 text-xs font-semibold">Đóng</button><button type="submit" class="px-5 py-2 rounded-lg bg-[#004D2C] hover:bg-[#1B6B46] text-white text-xs font-bold shadow">Tạo đơn & Giữ kho</button></div>' +
+
+        buildPodCameraBlockHtml(podRequired) +
+
+        '<div><label class="block text-xs font-semibold text-slate-600 mb-1">Ghi chú đơn hàng</label><input type="text" id="co-note" placeholder="VD: Đã giao tận nơi, trưng bày TC250..." class="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg" /></div>' +
+        '<div class="flex justify-end gap-2 pt-1"><button type="button" onclick="closeModal()" class="px-4 py-2 rounded-lg border border-slate-300 text-xs font-semibold">Đóng</button><button type="submit" id="co-submit-btn" class="px-5 py-2 rounded-lg bg-[#004D2C] hover:bg-[#1B6B46] text-white text-xs font-bold shadow">Hoàn tất Lên Đơn & Giao Hàng</button></div>' +
       '</form>';
-      openModal('Tạo Đơn Hàng Sell-In Mới', body, 'max-w-2xl');
+      openModal('Lên Đơn & Chụp Ảnh Giao Hàng (Không cần SUP duyệt)', body, 'max-w-2xl');
+      acquireDeliveryGps();
     }).catch(function (err) { showToast(err.message, 'error'); });
+  };
+
+  window.onCreateOrderOutletChange = function (code) {
+    var o = (AppState.cache.outlets || []).find(function (x) { return x.outletCode === code; });
+    if (o) AppState.podState.outletName = o.outletName + ' (' + o.outletCode + ')';
+  };
+
+  window.toggleCreateOrderMode = function (mode) {
+    var isDirect = mode === 'DIRECT';
+    var wrap = document.getElementById('pod-capture-wrapper');
+    var btn = document.getElementById('co-submit-btn');
+    document.getElementById('lbl-co-direct').className = isDirect
+      ? 'flex items-center gap-2 p-2.5 rounded-xl border-2 border-emerald-600 bg-emerald-50 cursor-pointer'
+      : 'flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 bg-white cursor-pointer';
+    document.getElementById('lbl-co-preorder').className = isDirect
+      ? 'flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 bg-white cursor-pointer'
+      : 'flex items-center gap-2 p-2.5 rounded-xl border-2 border-amber-500 bg-amber-50 cursor-pointer';
+    if (wrap) wrap.classList.toggle('hidden', !isDirect);
+    if (btn) btn.textContent = isDirect ? 'Hoàn tất Lên Đơn & Giao Hàng' : 'Lưu Đơn Đặt Trước & Giữ Kho';
+    if (!isDirect) {
+      stopActiveCamera();
+      stopGpsWatch();
+    } else {
+      acquireDeliveryGps();
+    }
   };
 
   window.filterCreateOrderOutlets = function (kw) {
@@ -1285,6 +1395,8 @@
 
   window.submitCreateOrder = function (e) {
     e.preventDefault();
+    var modeEl = document.querySelector('input[name="coMode"]:checked');
+    var isDirect = !modeEl || modeEl.value === 'DIRECT';
     var outletCode = document.getElementById('co-outlet').value;
     var orderDate = document.getElementById('co-date').value;
     var note = document.getElementById('co-note').value.trim();
@@ -1302,10 +1414,41 @@
     if (!outletCode) { showToast('Vui lòng chọn điểm bán.', 'warning'); return; }
     if (!items.length) { showToast('Vui lòng nhập SL ít nhất 1 SKU.', 'warning'); return; }
 
-    callApi('orders.create', { outletCode: outletCode, orderDate: orderDate, items: items, note: note }, { loadingText: 'Đang giữ chỗ kho & sinh mã đơn...' })
+    var podRequired = AppState.appConfig.podRequiredForDelivery !== false;
+    if (isDirect && podRequired) {
+      if (!AppState.podState.imageBase64) {
+        showToast('Vui lòng bấm "Mở Camera hiện trường" và chụp ảnh giao hàng trực tiếp!', 'error');
+        return;
+      }
+      if (AppState.podState.gpsLat === null || AppState.podState.gpsLng === null) {
+        showToast('Chưa lấy được tọa độ GPS. Hãy bật Định vị (Location) rồi bấm "Khóa lại GPS".', 'error');
+        return;
+      }
+    }
+
+    var payload = {
+      outletCode: outletCode,
+      orderDate: orderDate,
+      items: items,
+      note: note,
+      instantDeliver: isDirect,
+      podImageBase64: isDirect ? (AppState.podState.imageBase64 || '') : '',
+      gpsLat: isDirect ? AppState.podState.gpsLat : '',
+      gpsLng: isDirect ? AppState.podState.gpsLng : ''
+    };
+
+    callApi('orders.create', payload, {
+      loadingText: isDirect ? 'Đang lưu ảnh hiện trường, trừ kho & ghi nhận KPI...' : 'Đang lưu đơn đặt trước & giữ chỗ kho...'
+    })
       .then(function (order) {
         closeModal();
-        showToast('Đã tạo đơn ' + order.orderId + ' (' + fmtNum(order.totalOrderedCases) + ' thùng)!', 'success');
+        var msg = isDirect
+          ? ('Đã lên đơn & giao thành công ' + order.orderId + ' (' + fmtNum(order.totalDeliveredCases) + ' thùng)!')
+          : ('Đã tạo đơn đặt trước ' + order.orderId + ' (' + fmtNum(order.totalOrderedCases) + ' thùng).');
+        if (order.kpiActivations && order.kpiActivations.createdCount > 0) {
+          msg += ' +' + order.kpiActivations.createdCount + ' Mở mới (' + order.kpiActivations.created.map(function (c) { return c.skuCode; }).join(', ') + ')!';
+        }
+        showToast(msg, 'success');
         loadOrdersView();
       })
       .catch(function (err) { showToast(err.message, 'error'); });
@@ -1348,15 +1491,17 @@
       orderId: order.orderId,
       outletName: order.outletName,
       stream: null,
+      watchId: null,
+      watchTimer: null,
       imageBase64: '',
       gpsLat: null,
       gpsLng: null,
       gpsAccuracy: null,
+      gpsSamples: 0,
       gpsStatus: 'loading',
       gpsError: ''
     };
 
-    var isInsideGasIframe = !window.MINI_DMS_API_URL;
     var podRequired = AppState.appConfig.podRequiredForDelivery !== false;
 
     var linesHtml = (order.items || []).map(function (it) {
@@ -1386,41 +1531,7 @@
 
       '<div class="table-scroll"><table class="w-full text-left"><thead class="text-[11px] text-slate-500"><tr><th>SKU</th><th class="text-right px-2">SL Đặt</th><th class="text-right pl-2">SL Giao</th></tr></thead><tbody>' + linesHtml + '</tbody></table></div>' +
 
-      // KHỐI CHỤP ẢNH HIỆN TRƯỜNG + GPS GOOGLE MAPS (KHÔNG CÓ INPUT FILE!)
-      '<div class="border-2 border-emerald-200 rounded-xl p-3.5 bg-emerald-50/30 space-y-3">' +
-        '<div class="flex items-center justify-between gap-2">' +
-          '<div class="text-xs font-extrabold text-emerald-900 flex items-center gap-1.5"><i data-lucide="camera" class="w-4 h-4"></i>Chụp Ảnh Giao Hàng Hiện Trường & GPS ' + (podRequired ? '<span class="text-red-600">*</span>' : '<span class="text-slate-400 font-normal">(Tùy chọn)</span>') + '</div>' +
-          '<span class="text-[10px] px-2 py-0.5 rounded-full bg-red-100 text-red-800 font-bold">Chỉ Camera trực tiếp • Cấm tải ảnh</span>' +
-        '</div>' +
-
-        (isInsideGasIframe
-          ? '<div class="p-2.5 rounded-lg bg-amber-50 border border-amber-300 text-[11px] text-amber-900">Lưu ý: Link <code>script.google.com</code> bị trình duyệt khóa quyền Camera/GPS trong iframe. Hãy mở bản App PWA chuẩn tại: <a href="' + PWA_PUBLIC_URL + '" target="_blank" class="underline font-bold text-blue-700">' + PWA_PUBLIC_URL + '</a></div>'
-          : '') +
-
-        // Thanh trạng thái GPS
-        '<div id="pod-gps-bar" class="p-2.5 rounded-lg bg-white border border-slate-200 flex items-center justify-between gap-2 text-xs">' +
-          '<div class="flex items-center gap-2 text-slate-600"><div class="spinner" style="width:14px;height:14px"></div><span>Đang khóa định vị GPS độ chính xác cao...</span></div>' +
-          '<button type="button" onclick="acquireDeliveryGps()" class="px-2.5 py-1 rounded border text-[11px] font-semibold hover:bg-slate-50">Lấy lại GPS</button>' +
-        '</div>' +
-
-        // Khung Camera / Ảnh đã chụp (TUYỆT ĐỐI KHÔNG CÓ <input type="file">)
-        '<div class="camera-stage" id="pod-camera-stage">' +
-          '<video id="pod-video" autoplay playsinline muted class="hidden"></video>' +
-          '<img id="pod-preview-img" class="hidden" alt="Ảnh hiện trường đã chụp" />' +
-          '<div id="pod-placeholder" class="text-center text-slate-300 p-4 space-y-2">' +
-            '<i data-lucide="camera" class="w-10 h-10 mx-auto text-emerald-400"></i>' +
-            '<div class="text-xs font-medium">Bấm "Mở Camera hiện trường" để chụp trực tiếp tại điểm bán</div>' +
-            '<div class="text-[10px] text-slate-400">Ảnh tự đóng dấu Mã đơn + Thời gian + Tọa độ GPS</div>' +
-          '</div>' +
-        '</div>' +
-        '<canvas id="pod-canvas" class="hidden"></canvas>' +
-
-        '<div class="flex flex-wrap gap-2 justify-center">' +
-          '<button type="button" id="btn-open-cam" onclick="startLiveDeliveryCamera()" class="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5"><i data-lucide="video" class="w-4 h-4"></i><span>Mở Camera hiện trường</span></button>' +
-          '<button type="button" id="btn-snap-cam" onclick="captureLiveDeliveryPhoto()" class="hidden px-5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow flex items-center gap-1.5"><i data-lucide="aperture" class="w-4 h-4"></i><span>Chụp ảnh giao hàng</span></button>' +
-          '<button type="button" id="btn-retake-cam" onclick="startLiveDeliveryCamera()" class="hidden px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold flex items-center gap-1.5"><i data-lucide="rotate-ccw" class="w-4 h-4"></i><span>Chụp lại</span></button>' +
-        '</div>' +
-      '</div>' +
+      buildPodCameraBlockHtml(podRequired) +
 
       '<div><label class="block text-xs font-semibold text-slate-600 mb-1">Ghi chú giao hàng</label>' +
         '<input type="text" id="del-note" placeholder="VD: Chủ quán đã kiểm đủ hàng..." class="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg" /></div>' +
@@ -1431,11 +1542,52 @@
       '</div>' +
     '</form>';
 
-    openModal('Xác nhận Giao Hàng — ' + order.orderId, body, 'max-w-xl');
+    openModal('Chụp Ảnh & Xác Nhận Giao — ' + order.orderId, body, 'max-w-xl');
     acquireDeliveryGps();
   };
 
+  function renderGpsStatusBar(isSettling) {
+    var b = document.getElementById('pod-gps-bar');
+    var mapBox = document.getElementById('pod-gps-map-box');
+    if (!b) return;
+    var lat = AppState.podState.gpsLat;
+    var lng = AppState.podState.gpsLng;
+    var acc = AppState.podState.gpsAccuracy;
+    var mapsUrl = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(lat + ',' + lng);
+    var embedUrl = 'https://maps.google.com/maps?q=' + encodeURIComponent(lat + ',' + lng) + '&z=16&output=embed';
+
+    var qualityHtml = '';
+    if (acc <= 35) {
+      qualityHtml = '<span class="badge badge-delivered">GPS chuẩn xác (±' + acc + 'm)</span>';
+    } else if (acc <= 150) {
+      qualityHtml = '<span class="badge badge-pending">GPS trung bình (±' + acc + 'm) — nên đứng chỗ thoáng</span>';
+    } else {
+      qualityHtml = '<span class="badge badge-cancelled">Định vị Wi-Fi/IP lệch xa (±' + fmtNum(acc) + 'm) — Hãy mở trên điện thoại bật GPS 4G!</span>';
+    }
+
+    b.innerHTML = '<div class="space-y-1 flex-1 min-w-0">' +
+      '<div class="flex items-center gap-1.5 flex-wrap">' +
+        (isSettling ? '<div class="spinner" style="width:12px;height:12px"></div>' : '<i data-lucide="map-pin" class="w-4 h-4 text-emerald-600 shrink-0"></i>') +
+        qualityHtml +
+        '<a href="' + mapsUrl + '" target="_blank" rel="noopener noreferrer" class="text-blue-700 underline text-[11px] font-bold">Mở Google Maps</a>' +
+      '</div>' +
+      '<div class="text-[11px] font-mono text-slate-600">' + lat + ', ' + lng + (isSettling ? ' (đang tiếp tục lọc tín hiệu vệ tinh tốt hơn...)' : ' (đã khóa vị trí tốt nhất)') + '</div>' +
+    '</div>' +
+    '<button type="button" onclick="acquireDeliveryGps()" class="px-2.5 py-1 rounded border text-[11px] font-semibold hover:bg-slate-50 shrink-0">Khóa lại GPS</button>';
+
+    if (mapBox) {
+      mapBox.classList.remove('hidden');
+      mapBox.innerHTML = '<iframe src="' + embedUrl + '" class="w-full h-36 border-0" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>';
+    }
+    refreshIcons();
+  }
+
+  /**
+   * Khóa định vị GPS bằng watchPosition() đa mẫu (tối đa 10 giây, tự chốt sớm khi sai số <= 25m).
+   * Luôn giữ mẫu có sai số (accuracy) nhỏ nhất, tránh lỗi trả về vị trí trạm BTS/IP ban đầu bị lệch xa.
+   */
   window.acquireDeliveryGps = function () {
+    stopGpsWatch();
     var bar = document.getElementById('pod-gps-bar');
     if (!bar) return;
     if (!navigator.geolocation) {
@@ -1444,38 +1596,61 @@
       bar.innerHTML = '<span class="text-red-600 font-semibold">Thiết bị không hỗ trợ GPS.</span>';
       return;
     }
-    AppState.podState.gpsStatus = 'loading';
-    bar.innerHTML = '<div class="flex items-center gap-2 text-slate-600"><div class="spinner" style="width:14px;height:14px"></div><span>Đang khóa định vị GPS độ chính xác cao...</span></div>';
 
-    navigator.geolocation.getCurrentPosition(
+    AppState.podState.gpsLat = null;
+    AppState.podState.gpsLng = null;
+    AppState.podState.gpsAccuracy = null;
+    AppState.podState.gpsSamples = 0;
+    AppState.podState.gpsStatus = 'loading';
+    bar.innerHTML = '<div class="flex items-center gap-2 text-slate-600"><div class="spinner" style="width:14px;height:14px"></div><span>Đang dò vệ tinh GPS độ chính xác cao (chờ 2–8 giây)...</span></div>' +
+      '<button type="button" onclick="acquireDeliveryGps()" class="px-2 py-1 rounded border text-[11px] font-semibold">Thử lại</button>';
+
+    AppState.podState.watchId = navigator.geolocation.watchPosition(
       function (pos) {
-        AppState.podState.gpsLat = Number(pos.coords.latitude.toFixed(6));
-        AppState.podState.gpsLng = Number(pos.coords.longitude.toFixed(6));
-        AppState.podState.gpsAccuracy = Math.round(pos.coords.accuracy || 0);
-        AppState.podState.gpsStatus = 'ok';
-        var mapsUrl = 'https://www.google.com/maps?q=' + AppState.podState.gpsLat + ',' + AppState.podState.gpsLng;
-        var b = document.getElementById('pod-gps-bar');
-        if (b) {
-          b.innerHTML = '<div class="flex items-center gap-2 text-emerald-800 font-semibold flex-wrap">' +
-            '<i data-lucide="map-pin" class="w-4 h-4 text-emerald-600 shrink-0"></i>' +
-            '<span>GPS: <code class="font-mono">' + AppState.podState.gpsLat + ', ' + AppState.podState.gpsLng + '</code> (±' + AppState.podState.gpsAccuracy + 'm)</span>' +
-            '<a href="' + mapsUrl + '" target="_blank" rel="noopener noreferrer" class="text-blue-700 underline text-[11px]">Xem Google Maps</a>' +
-          '</div>' +
-          '<button type="button" onclick="acquireDeliveryGps()" class="px-2 py-1 rounded border text-[11px] font-semibold hover:bg-slate-50 shrink-0">Cập nhật</button>';
-          refreshIcons();
+        var lat = Number(pos.coords.latitude.toFixed(6));
+        var lng = Number(pos.coords.longitude.toFixed(6));
+        var acc = Math.round(pos.coords.accuracy || 9999);
+        AppState.podState.gpsSamples++;
+
+        // Chỉ cập nhật khi chưa có tọa độ hoặc mẫu mới chính xác hơn (sai số nhỏ hơn)
+        if (AppState.podState.gpsAccuracy === null || acc <= AppState.podState.gpsAccuracy) {
+          AppState.podState.gpsLat = lat;
+          AppState.podState.gpsLng = lng;
+          AppState.podState.gpsAccuracy = acc;
+          AppState.podState.gpsStatus = 'ok';
+
+          var reachedHighAccuracy = acc <= 25;
+          if (reachedHighAccuracy) {
+            stopGpsWatch();
+          }
+          renderGpsStatusBar(!reachedHighAccuracy);
         }
       },
       function (err) {
+        if (AppState.podState.gpsLat !== null) {
+          stopGpsWatch();
+          renderGpsStatusBar(false);
+          return;
+        }
+        stopGpsWatch();
         AppState.podState.gpsStatus = 'error';
         AppState.podState.gpsError = err && err.message ? err.message : 'Không lấy được vị trí GPS.';
         var b = document.getElementById('pod-gps-bar');
         if (b) {
-          b.innerHTML = '<div class="text-red-600 font-semibold">Lỗi GPS: ' + escHtml(AppState.podState.gpsError) + ' (Hãy bật Vị trí & cấp quyền trên trình duyệt)</div>' +
+          b.innerHTML = '<div class="text-red-600 font-semibold">Lỗi GPS: ' + escHtml(AppState.podState.gpsError) + ' (Bật GPS/Location trên điện thoại và cho phép trình duyệt truy cập)</div>' +
             '<button type="button" onclick="acquireDeliveryGps()" class="px-2.5 py-1 rounded bg-red-50 border border-red-200 text-red-700 text-[11px] font-bold shrink-0">Thử lại</button>';
         }
       },
       { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
     );
+
+    // Sau 10 giây tự chốt mẫu GPS chính xác nhất đã thu được
+    AppState.podState.watchTimer = setTimeout(function () {
+      stopGpsWatch();
+      if (AppState.podState.gpsLat !== null) {
+        renderGpsStatusBar(false);
+      }
+    }, 10000);
   };
 
   window.startLiveDeliveryCamera = function () {
