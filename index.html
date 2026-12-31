@@ -587,6 +587,11 @@
         </div>
 
         <div class="flex items-center gap-1.5 sm:gap-2 shrink-0 no-print">
+          <div id="sync-pill" class="hidden items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] font-semibold text-emerald-800">
+            <div class="spinner" style="width:12px;height:12px;border-width:2px"></div>
+            <span class="hidden sm:inline">Đang đồng bộ...</span>
+          </div>
+
           <select id="global-month-select" onchange="onGlobalMonthChange(this.value)"
             class="text-xs font-semibold border border-slate-300 rounded-lg px-2 sm:px-2.5 py-2 bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-600">
             <option value="01/2027">Tháng 01/2027</option>
@@ -658,6 +663,7 @@
     cache: {
       dashboard: null,
       orders: [],
+      ordersLoaded: false,
       inventory: null,
       ledger: [],
       kpi: null,
@@ -665,10 +671,14 @@
       sellout: null,
       users: [],
       outlets: [],
+      orderOutlets: null,
+      orderOutletsAt: 0,
       skuReport: null,
       reorderReport: null,
       sysConfig: null
     },
+    navSeq: 0,
+    demoAccountsLoaded: false,
     charts: {},
     deliveryClockTimer: null,
     // Trạng thái Camera & GPS trong Modal Giao hàng
@@ -765,6 +775,13 @@
     if (el) el.classList.toggle('hidden', !show);
   }
 
+  function setSyncing(show) {
+    var pill = document.getElementById('sync-pill');
+    if (!pill) return;
+    pill.classList.toggle('hidden', !show);
+    pill.classList.toggle('inline-flex', Boolean(show));
+  }
+
   function showToast(message, type) {
     var container = document.getElementById('toast-container');
     if (!container) return;
@@ -804,7 +821,19 @@
 
   function callApi(action, data, opts) {
     var options = opts || {};
-    if (!options.silent) setLoading(true, options.loadingText || 'Đang xử lý...');
+    var showOverlay = !options.silent && !options.syncIndicator;
+    if (showOverlay) setLoading(true, options.loadingText || 'Đang xử lý...');
+    if (options.syncIndicator) setSyncing(true);
+
+    var reqData = data || {};
+    if (options.forceRefresh) {
+      reqData = Object.assign({}, reqData, { forceRefresh: true });
+    }
+
+    var finishIndicators = function () {
+      if (showOverlay) setLoading(false);
+      if (options.syncIndicator) setSyncing(false);
+    };
 
     return new Promise(function (resolve, reject) {
       // Chế độ 1: Frontend HTTPS PWA (GitHub Pages) gọi POST tới GAS doPost
@@ -812,7 +841,7 @@
         fetch(window.MINI_DMS_API_URL, {
           method: 'POST',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify({ action: action, token: AppState.token || '', data: data || {} }),
+          body: JSON.stringify({ action: action, token: AppState.token || '', data: reqData }),
           redirect: 'follow'
         })
           .then(function (resp) {
@@ -820,11 +849,11 @@
             return resp.json();
           })
           .then(function (json) {
-            if (!options.silent) setLoading(false);
+            finishIndicators();
             handleApiResponse(json, action, resolve, reject);
           })
           .catch(function (err) {
-            if (!options.silent) setLoading(false);
+            finishIndicators();
             reject(new Error(err && err.message ? err.message : 'Lỗi mạng khi kết nối máy chủ GAS.'));
           });
         return;
@@ -832,22 +861,47 @@
 
       // Chế độ 2: Chạy trực tiếp trong GAS Web App
       if (typeof google !== 'undefined' && google.script && google.script.run) {
-        var payloadJson = JSON.stringify({ token: AppState.token || '', data: data || {} });
+        var payloadJson = JSON.stringify({ token: AppState.token || '', data: reqData });
         google.script.run
           .withSuccessHandler(function (res) {
-            if (!options.silent) setLoading(false);
+            finishIndicators();
             handleApiResponse(res, action, resolve, reject);
           })
           .withFailureHandler(function (err) {
-            if (!options.silent) setLoading(false);
+            finishIndicators();
             reject(new Error(err && err.message ? err.message : 'Lỗi kết nối Google Apps Script.'));
           })
           .apiDispatch(action, payloadJson);
         return;
       }
 
-      if (!options.silent) setLoading(false);
+      finishIndicators();
       reject(new Error('Chưa cấu hình MINI_DMS_API_URL hoặc không chạy trong Google Apps Script.'));
+    });
+  }
+
+  // Gộp nhiều lệnh đọc vào 1 lượt gọi HTTP duy nhất (chia sẻ chung kết nối Sheet & Cache RAM trên GAS)
+  function callBatch(calls, opts) {
+    return callApi('api.batch', { calls: calls }, opts).then(function (res) {
+      var list = (res && res.results) || [];
+      var out = [];
+      for (var i = 0; i < list.length; i++) {
+        var item = list[i];
+        var act = (calls[i] && calls[i].action) || 'batch';
+        if (!item || !item.ok) {
+          var code = (item && item.error && item.error.code) || 'ERROR';
+          var msg = (item && item.error && item.error.message) || 'Lỗi xử lý lệnh batch.';
+          if ((code === 'UNAUTHORIZED' || code === 'SESSION_EXPIRED') && act !== 'auth.login') {
+            clearSessionAndShowLogin();
+            showToast('Phiên đăng nhập hết hạn. Vui lòng đăng nhập lại.', 'warning');
+          }
+          var err = new Error(msg);
+          err.code = code;
+          throw err;
+        }
+        out.push(item.data);
+      }
+      return out;
     });
   }
 
@@ -993,11 +1047,16 @@
   // ==========================================================================
   function initApp() {
     bindLoginForm();
-    loadDemoAccountsHint();
 
     if (AppState.token) {
-      callApi('auth.me', {}, { loadingText: 'Đang khôi phục phiên làm việc...' })
-        .then(function (res) { onAuthenticated(res.user, res.appConfig); })
+      // Gộp auth.me + dashboard.get vào ĐÚNG 1 lượt gọi HTTP thay vì 3 lượt nối tiếp
+      callBatch([
+        { action: 'auth.me', data: {} },
+        { action: 'dashboard.get', data: { monthKey: AppState.monthKey, year: 2027 } }
+      ], { loadingText: 'Đang mở hệ thống SE Zone 6...' })
+        .then(function (res) {
+          onAuthenticated(res[0].user, res[0].appConfig, res[1]);
+        })
         .catch(function () { clearSessionAndShowLogin(); });
     } else {
       clearSessionAndShowLogin();
@@ -1015,11 +1074,16 @@
         var errBox = document.getElementById('login-error');
         errBox.classList.add('hidden');
 
-        callApi('auth.login', { username: username, pin: pin }, { loadingText: 'Đang xác thực tài khoản...' })
+        callApi('auth.login', {
+          username: username,
+          pin: pin,
+          includeDashboard: true,
+          monthKey: AppState.monthKey
+        }, { loadingText: 'Đang đăng nhập & tải Dashboard...' })
           .then(function (res) {
             AppState.token = res.token;
             localStorage.setItem(STORAGE_TOKEN_KEY, res.token);
-            onAuthenticated(res.user, res.appConfig);
+            onAuthenticated(res.user, res.appConfig, res.initialDashboard || null);
             showToast('Chào mừng ' + res.user.fullName + ' (' + res.user.role + ')', 'success');
           })
           .catch(function (err) {
@@ -1037,6 +1101,8 @@
   }
 
   function loadDemoAccountsHint() {
+    if (AppState.demoAccountsLoaded) return;
+    AppState.demoAccountsLoaded = true;
     callApi('auth.demoAccounts', {}, { silent: true })
       .then(function (accounts) {
         var box = document.getElementById('demo-accounts-box');
@@ -1072,7 +1138,23 @@
     document.getElementById('login-error').classList.add('hidden');
   };
 
-  function onAuthenticated(user, appConfig) {
+  function preloadOrderDataSilently() {
+    if (!AppState.user || AppState.user.role === 'SP') return;
+    if (AppState.cache.orderOutlets && (Date.now() - AppState.cache.orderOutletsAt < 600000)) return;
+    setTimeout(function () {
+      if (!AppState.token || !AppState.user || AppState.cache.orderOutlets) return;
+      callBatch([
+        { action: 'outlets.search', data: { limit: 1500 } },
+        { action: 'inventory.list', data: {} }
+      ], { silent: true }).then(function (res) {
+        AppState.cache.orderOutlets = (res[0] && res[0].items) || [];
+        AppState.cache.orderOutletsAt = Date.now();
+        AppState.cache.inventory = res[1];
+      }).catch(function () {});
+    }, 700);
+  }
+
+  function onAuthenticated(user, appConfig, initialDashboard) {
     AppState.user = user;
     AppState.appConfig = appConfig || {};
     if (appConfig && appConfig.defaultMonthKey) {
@@ -1098,18 +1180,43 @@
       user.role === 'SP' ? ((user.assignedOutlets || []).map(function (o) { return o.display_name; }).join(' + ')) :
       'SE Zone 6';
 
+    if (initialDashboard) {
+      AppState.cache.dashboard = initialDashboard;
+      AppState.currentView = 'dashboard';
+      renderNavigation();
+      destroyCharts();
+      document.getElementById('page-title').textContent = 'Tổng quan vận hành';
+      document.getElementById('page-subtitle').textContent = 'SE Zone 6 • Giám sát Đặng Hải Châu';
+      syncMonthSelector(initialDashboard.availableMonths || (initialDashboard.sellOutSummary && initialDashboard.sellOutSummary.availableMonths));
+      if (initialDashboard.roleView === 'SP') renderSpDashboard(initialDashboard);
+      else renderManagementDashboard(initialDashboard);
+      refreshIcons();
+      preloadOrderDataSilently();
+      return;
+    }
+
     renderNavigation();
     navigateTo('dashboard');
+    preloadOrderDataSilently();
   }
 
   function clearSessionAndShowLogin() {
     destroyCharts();
     stopActiveCamera();
+    stopGpsWatch();
+    stopDeliveryClock();
+    setSyncing(false);
     AppState.token = '';
     AppState.user = null;
+    AppState.cache = {
+      dashboard: null, orders: [], ordersLoaded: false, inventory: null, ledger: [],
+      kpi: null, activations: [], sellout: null, users: [], outlets: [],
+      orderOutlets: null, orderOutletsAt: 0, skuReport: null, reorderReport: null, sysConfig: null
+    };
     localStorage.removeItem(STORAGE_TOKEN_KEY);
     document.getElementById('app-shell').classList.add('hidden');
     document.getElementById('login-screen').classList.remove('hidden');
+    loadDemoAccountsHint();
     refreshIcons();
   }
 
@@ -1169,7 +1276,8 @@
     refreshIcons();
   }
 
-  window.navigateTo = function (viewId) {
+  window.navigateTo = function (viewId, forceRefresh) {
+    AppState.navSeq++;
     AppState.currentView = viewId;
     renderNavigation();
     destroyCharts();
@@ -1188,20 +1296,21 @@
     document.getElementById('page-title').textContent = meta[0];
     document.getElementById('page-subtitle').textContent = meta[1];
 
-    if (viewId === 'dashboard') loadDashboardView();
-    else if (viewId === 'orders') loadOrdersView();
-    else if (viewId === 'analytics') loadAnalyticsView();
-    else if (viewId === 'inventory') loadInventoryView();
-    else if (viewId === 'outlets') loadOutletsView();
-    else if (viewId === 'kpi') loadKpiView();
-    else if (viewId === 'sellout') loadSellOutView();
-    else if (viewId === 'admin') loadAdminView();
+    var force = Boolean(forceRefresh);
+    if (viewId === 'dashboard') loadDashboardView(force);
+    else if (viewId === 'orders') loadOrdersView(force);
+    else if (viewId === 'analytics') loadAnalyticsView(force);
+    else if (viewId === 'inventory') loadInventoryView(force);
+    else if (viewId === 'outlets') loadOutletsView(force);
+    else if (viewId === 'kpi') loadKpiView(force);
+    else if (viewId === 'sellout') loadSellOutView(force);
+    else if (viewId === 'admin') loadAdminView(force);
   };
 
-  window.refreshCurrentView = function () { navigateTo(AppState.currentView); };
+  window.refreshCurrentView = function () { navigateTo(AppState.currentView, true); };
   window.onGlobalMonthChange = function (val) {
     AppState.monthKey = val;
-    if (AppState.currentView === 'dashboard' || AppState.currentView === 'sellout') refreshCurrentView();
+    if (AppState.currentView === 'dashboard' || AppState.currentView === 'sellout') navigateTo(AppState.currentView, false);
   };
 
   function syncMonthSelector(months) {
@@ -1215,12 +1324,27 @@
   }
 
   // ==========================================================================
-  // VIEW 1: DASHBOARD
+  // VIEW 1: DASHBOARD (SWR TỨC THÌ + ĐỒNG BỘ NỀN)
   // ==========================================================================
-  function loadDashboardView() {
-    callApi('dashboard.get', { monthKey: AppState.monthKey, year: 2027 }, { loadingText: 'Đang tổng hợp Dashboard...' })
+  function loadDashboardView(forceRefresh) {
+    var seq = AppState.navSeq;
+    var cached = AppState.cache.dashboard;
+    var hasWarm = Boolean(!forceRefresh && cached && cached.monthKey === AppState.monthKey);
+    if (hasWarm) {
+      syncMonthSelector(cached.availableMonths || (cached.sellOutSummary && cached.sellOutSummary.availableMonths));
+      if (cached.roleView === 'SP') renderSpDashboard(cached);
+      else renderManagementDashboard(cached);
+      refreshIcons();
+    }
+    callApi('dashboard.get', { monthKey: AppState.monthKey, year: 2027 }, {
+      loadingText: 'Đang tổng hợp Dashboard...',
+      syncIndicator: hasWarm,
+      forceRefresh: Boolean(forceRefresh)
+    })
       .then(function (data) {
         AppState.cache.dashboard = data;
+        if (seq !== AppState.navSeq || AppState.currentView !== 'dashboard') return;
+        destroyCharts();
         syncMonthSelector(data.availableMonths || (data.sellOutSummary && data.sellOutSummary.availableMonths));
         if (data.roleView === 'SP') renderSpDashboard(data);
         else renderManagementDashboard(data);
@@ -1405,13 +1529,25 @@
   // ==========================================================================
   // VIEW 2: ĐƠN HÀNG SELL-IN + CAMERA POD + GPS GOOGLE MAPS
   // ==========================================================================
-  function loadOrdersView() {
-    Promise.all([
-      callApi('orders.list', { status: AppState.orderFilterStatus, search: AppState.orderSearch }, { loadingText: 'Đang tải danh sách đơn hàng...' }),
-      callApi('inventory.list', {}, { silent: true })
-    ]).then(function (results) {
+  function loadOrdersView(forceRefresh) {
+    var seq = AppState.navSeq;
+    var hasWarm = Boolean(!forceRefresh && AppState.cache.ordersLoaded && !AppState.orderFilterStatus && !AppState.orderSearch);
+    if (hasWarm) {
+      renderOrdersView();
+      refreshIcons();
+    }
+    callBatch([
+      { action: 'orders.list', data: { status: AppState.orderFilterStatus, search: AppState.orderSearch } },
+      { action: 'inventory.list', data: {} }
+    ], {
+      loadingText: 'Đang tải danh sách đơn hàng...',
+      syncIndicator: hasWarm,
+      forceRefresh: Boolean(forceRefresh)
+    }).then(function (results) {
       AppState.cache.orders = results[0] || [];
+      AppState.cache.ordersLoaded = true;
       AppState.cache.inventory = results[1];
+      if (seq !== AppState.navSeq || AppState.currentView !== 'orders') return;
       renderOrdersView();
       refreshIcons();
     }).catch(function (err) { showToast(err.message, 'error'); });
@@ -1624,91 +1760,107 @@
     '</div>';
   }
 
-  // --- TẠO ĐƠN HÀNG TRỰC TIẾP 1 BƯỚC (LÊN ĐƠN + CHỤP HÌNH, KHÔNG CẦN SUP DUYỆT) ---
+  // --- TẠO ĐƠN HÀNG TRỰC TIẾP 1 BƯỚC (MỞ TỨC THÌ TỪ CACHE, CHỈ GỌI 1 LƯỢT KHI CHƯA CÓ) ---
+  function showCreateOrderModalWithData(outletsList, invData) {
+    var outlets = outletsList || [];
+    var products = (invData && invData.items) ? invData.items : [];
+    var podRequired = AppState.appConfig.podRequiredForDelivery !== false;
+
+    AppState.podState = {
+      orderId: 'GIAO-NGAY',
+      outletName: 'Điểm bán SE6',
+      stream: null,
+      watchId: null,
+      watchTimer: null,
+      cameraMode: 'idle',
+      facingMode: 'environment',
+      isFullscreen: false,
+      imageBase64: '',
+      gpsLat: null,
+      gpsLng: null,
+      gpsAccuracy: null,
+      gpsSamples: 0,
+      gpsStatus: 'loading',
+      gpsError: ''
+    };
+
+    var outletOptions = outlets.slice(0, 150).map(function (o) {
+      return '<option value="' + escHtml(o.outletCode) + '">' + escHtml(o.outletCode + ' — ' + o.outletName + ' [' + o.routeCode + ' | ' + o.channelGroup + ']') + '</option>';
+    }).join('');
+
+    var skuRows = products.map(function (p) {
+      return '<tr class="border-t border-slate-100">' +
+        '<td class="py-2 pr-2"><div class="text-xs font-bold text-slate-800">' + escHtml(p.skuCode) + (p.isNewOutletKpi ? ' <span class="badge badge-ok" style="font-size:9px;padding:1px 5px">KPI Mở mới</span>' : '') + '</div><div class="text-[10px] text-slate-500">' + escHtml(p.skuName) + '</div></td>' +
+        '<td class="py-2 px-2 text-right text-xs font-semibold ' + (p.isLowStock ? 'text-red-600' : 'text-emerald-700') + '">' + fmtNum(p.stockAvailable) + '</td>' +
+        '<td class="py-2 px-2 text-right text-xs text-slate-600 hidden sm:table-cell">' + fmtVnd(p.casePriceVnd) + '</td>' +
+        '<td class="py-2 pl-2 w-24"><input type="number" inputmode="numeric" min="0" max="' + p.stockAvailable + '" step="1" value="0" data-order-sku="' + escHtml(p.skuCode) + '" data-price="' + p.casePriceVnd + '" data-avail="' + p.stockAvailable + '" oninput="recalcOrderModalTotal()" class="w-full px-2 py-1.5 text-right text-sm font-bold border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-600" /></td>' +
+      '</tr>';
+    }).join('');
+
+    var body = '<form id="create-order-form" onsubmit="submitCreateOrder(event)" class="space-y-3.5">' +
+      '<div class="grid grid-cols-1 sm:grid-cols-2 gap-2">' +
+        '<label id="lbl-co-direct" class="flex items-center gap-2 p-2.5 rounded-xl border-2 border-emerald-600 bg-emerald-50 cursor-pointer">' +
+          '<input type="radio" name="coMode" value="DIRECT" checked onchange="toggleCreateOrderMode(\'DIRECT\')" />' +
+          '<div><div class="text-xs font-extrabold text-emerald-900">Lên đơn & Chụp ảnh Giao ngay</div><div class="text-[10px] text-emerald-700">1 bước xong luôn • Không cần SUP duyệt</div></div>' +
+        '</label>' +
+        '<label id="lbl-co-preorder" class="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 bg-white cursor-pointer">' +
+          '<input type="radio" name="coMode" value="PREORDER" onchange="toggleCreateOrderMode(\'PREORDER\')" />' +
+          '<div><div class="text-xs font-bold text-slate-800">Đặt trước (Chụp ảnh sau)</div><div class="text-[10px] text-slate-500">Giữ kho trước, giao xong chụp ảnh sau</div></div>' +
+        '</label>' +
+      '</div>' +
+
+      '<div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">' +
+        '<div><label class="block text-xs font-semibold text-slate-600 mb-1">Tìm nhanh điểm bán (' + outlets.length + ' quán)</label>' +
+          '<input type="text" id="co-outlet-filter" oninput="filterCreateOrderOutlets(this.value)" placeholder="Gõ mã, tên quán, địa chỉ..." class="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg" /></div>' +
+        '<div><label id="co-datetime-label" class="block text-xs font-semibold text-slate-600 mb-1">Thời điểm giao hàng <span class="text-emerald-700 font-normal">(Cố định hiện tại)</span></label>' +
+          '<div id="co-live-datetime-box" class="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg bg-slate-100 text-slate-800 flex items-center justify-between gap-2 cursor-not-allowed select-none" title="Thời điểm giao hàng cố định theo giờ hệ thống, không thể sửa đổi">' +
+            '<div class="flex items-center gap-1.5 min-w-0"><i data-lucide="clock" class="w-3.5 h-3.5 text-emerald-700 shrink-0"></i><span class="js-live-delivery-clock font-mono font-bold text-slate-900">' + escHtml(fmtDateTimeVn(new Date())) + '</span></div>' +
+            '<span class="inline-flex items-center gap-0.5 text-[10px] font-semibold text-slate-500 shrink-0"><i data-lucide="lock" class="w-3 h-3"></i>Cố định</span>' +
+          '</div></div>' +
+      '</div>' +
+      '<div><label class="block text-xs font-semibold text-slate-600 mb-1">Chọn Điểm bán (Outlet) <span class="text-red-500">*</span></label>' +
+        '<select id="co-outlet" required onchange="onCreateOrderOutletChange(this.value)" class="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"><option value="">-- Chọn điểm bán --</option>' + outletOptions + '</select></div>' +
+
+      '<div class="border border-slate-200 rounded-xl p-3 bg-slate-50/50">' +
+        '<div class="text-xs font-bold text-slate-700 mb-1.5">Chọn số thùng bán ra</div>' +
+        '<div class="table-scroll"><table class="w-full text-left"><thead class="text-[11px] text-slate-500"><tr><th>SKU</th><th class="text-right px-2">Khả dụng</th><th class="text-right px-2 hidden sm:table-cell">Đơn giá</th><th class="text-right pl-2">SL thùng</th></tr></thead><tbody>' + skuRows + '</tbody></table></div>' +
+        '<div class="mt-2.5 pt-2 border-t border-slate-200 flex items-center justify-between text-xs"><span>Tổng cộng: <b id="co-total-cases">0</b> thùng</span><span class="text-sm font-extrabold text-emerald-800" id="co-total-vnd">0 ₫</span></div>' +
+      '</div>' +
+
+      buildPodCameraBlockHtml(podRequired) +
+
+      '<div><label class="block text-xs font-semibold text-slate-600 mb-1">Ghi chú đơn hàng</label><input type="text" id="co-note" placeholder="VD: Đã giao tận nơi, trưng bày TC250..." class="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg" /></div>' +
+      '<div class="modal-sticky-footer flex justify-end gap-2"><button type="button" onclick="closeModal()" class="btn-touch px-4 py-2 rounded-lg border border-slate-300 bg-white text-xs font-semibold">Đóng</button><button type="submit" id="co-submit-btn" class="flex-1 sm:flex-initial px-5 py-2.5 rounded-lg bg-[#004D2C] hover:bg-[#1B6B46] text-white text-xs font-bold shadow">Hoàn tất Lên Đơn & Giao Hàng</button></div>' +
+    '</form>';
+    openModal('Lên Đơn & Chụp Ảnh Giao Hàng (Không cần SUP duyệt)', body, 'max-w-2xl');
+    startDeliveryClock();
+    acquireDeliveryGps();
+  }
+
   window.openCreateOrderModal = function () {
-    Promise.all([
-      callApi('outlets.search', { limit: 1500 }, { loadingText: 'Đang tải danh mục điểm bán & tồn kho...' }),
-      callApi('inventory.list', {}, { silent: true })
-    ]).then(function (res) {
-      AppState.cache.outlets = res[0].items || [];
+    var hasFreshOutlets = Boolean(AppState.cache.orderOutlets && (Date.now() - AppState.cache.orderOutletsAt < 600000));
+    var hasInv = Boolean(AppState.cache.inventory && AppState.cache.inventory.items);
+
+    if (hasFreshOutlets && hasInv) {
+      // Mở modal ngay lập tức (0ms), không chặn màn hình chờ tải lại 1.253 điểm bán
+      showCreateOrderModalWithData(AppState.cache.orderOutlets, AppState.cache.inventory);
+      return;
+    }
+
+    callBatch([
+      { action: 'outlets.search', data: { limit: 1500 } },
+      { action: 'inventory.list', data: {} }
+    ], { loadingText: 'Đang tải danh mục điểm bán & tồn kho...' }).then(function (res) {
+      AppState.cache.orderOutlets = (res[0] && res[0].items) || [];
+      AppState.cache.orderOutletsAt = Date.now();
       AppState.cache.inventory = res[1];
-      var products = (res[1] && res[1].items) ? res[1].items : [];
-      var podRequired = AppState.appConfig.podRequiredForDelivery !== false;
-
-      AppState.podState = {
-        orderId: 'GIAO-NGAY',
-        outletName: 'Điểm bán SE6',
-        stream: null,
-        watchId: null,
-        watchTimer: null,
-        cameraMode: 'idle',
-        facingMode: 'environment',
-        isFullscreen: false,
-        imageBase64: '',
-        gpsLat: null,
-        gpsLng: null,
-        gpsAccuracy: null,
-        gpsSamples: 0,
-        gpsStatus: 'loading',
-        gpsError: ''
-      };
-
-      var outletOptions = AppState.cache.outlets.slice(0, 150).map(function (o) {
-        return '<option value="' + escHtml(o.outletCode) + '">' + escHtml(o.outletCode + ' — ' + o.outletName + ' [' + o.routeCode + ' | ' + o.channelGroup + ']') + '</option>';
-      }).join('');
-
-      var skuRows = products.map(function (p) {
-        return '<tr class="border-t border-slate-100">' +
-          '<td class="py-2 pr-2"><div class="text-xs font-bold text-slate-800">' + escHtml(p.skuCode) + (p.isNewOutletKpi ? ' <span class="badge badge-ok" style="font-size:9px;padding:1px 5px">KPI Mở mới</span>' : '') + '</div><div class="text-[10px] text-slate-500">' + escHtml(p.skuName) + '</div></td>' +
-          '<td class="py-2 px-2 text-right text-xs font-semibold ' + (p.isLowStock ? 'text-red-600' : 'text-emerald-700') + '">' + fmtNum(p.stockAvailable) + '</td>' +
-          '<td class="py-2 px-2 text-right text-xs text-slate-600 hidden sm:table-cell">' + fmtVnd(p.casePriceVnd) + '</td>' +
-          '<td class="py-2 pl-2 w-24"><input type="number" inputmode="numeric" min="0" max="' + p.stockAvailable + '" step="1" value="0" data-order-sku="' + escHtml(p.skuCode) + '" data-price="' + p.casePriceVnd + '" data-avail="' + p.stockAvailable + '" oninput="recalcOrderModalTotal()" class="w-full px-2 py-1.5 text-right text-sm font-bold border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-600" /></td>' +
-        '</tr>';
-      }).join('');
-
-      var body = '<form id="create-order-form" onsubmit="submitCreateOrder(event)" class="space-y-3.5">' +
-        '<div class="grid grid-cols-1 sm:grid-cols-2 gap-2">' +
-          '<label id="lbl-co-direct" class="flex items-center gap-2 p-2.5 rounded-xl border-2 border-emerald-600 bg-emerald-50 cursor-pointer">' +
-            '<input type="radio" name="coMode" value="DIRECT" checked onchange="toggleCreateOrderMode(\'DIRECT\')" />' +
-            '<div><div class="text-xs font-extrabold text-emerald-900">Lên đơn & Chụp ảnh Giao ngay</div><div class="text-[10px] text-emerald-700">1 bước xong luôn • Không cần SUP duyệt</div></div>' +
-          '</label>' +
-          '<label id="lbl-co-preorder" class="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 bg-white cursor-pointer">' +
-            '<input type="radio" name="coMode" value="PREORDER" onchange="toggleCreateOrderMode(\'PREORDER\')" />' +
-            '<div><div class="text-xs font-bold text-slate-800">Đặt trước (Chụp ảnh sau)</div><div class="text-[10px] text-slate-500">Giữ kho trước, giao xong chụp ảnh sau</div></div>' +
-          '</label>' +
-        '</div>' +
-
-        '<div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">' +
-          '<div><label class="block text-xs font-semibold text-slate-600 mb-1">Tìm nhanh điểm bán (' + AppState.cache.outlets.length + ' quán)</label>' +
-            '<input type="text" id="co-outlet-filter" oninput="filterCreateOrderOutlets(this.value)" placeholder="Gõ mã, tên quán, địa chỉ..." class="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg" /></div>' +
-          '<div><label id="co-datetime-label" class="block text-xs font-semibold text-slate-600 mb-1">Thời điểm giao hàng <span class="text-emerald-700 font-normal">(Cố định hiện tại)</span></label>' +
-            '<div id="co-live-datetime-box" class="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg bg-slate-100 text-slate-800 flex items-center justify-between gap-2 cursor-not-allowed select-none" title="Thời điểm giao hàng cố định theo giờ hệ thống, không thể sửa đổi">' +
-              '<div class="flex items-center gap-1.5 min-w-0"><i data-lucide="clock" class="w-3.5 h-3.5 text-emerald-700 shrink-0"></i><span class="js-live-delivery-clock font-mono font-bold text-slate-900">' + escHtml(fmtDateTimeVn(new Date())) + '</span></div>' +
-              '<span class="inline-flex items-center gap-0.5 text-[10px] font-semibold text-slate-500 shrink-0"><i data-lucide="lock" class="w-3 h-3"></i>Cố định</span>' +
-            '</div></div>' +
-        '</div>' +
-        '<div><label class="block text-xs font-semibold text-slate-600 mb-1">Chọn Điểm bán (Outlet) <span class="text-red-500">*</span></label>' +
-          '<select id="co-outlet" required onchange="onCreateOrderOutletChange(this.value)" class="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"><option value="">-- Chọn điểm bán --</option>' + outletOptions + '</select></div>' +
-
-        '<div class="border border-slate-200 rounded-xl p-3 bg-slate-50/50">' +
-          '<div class="text-xs font-bold text-slate-700 mb-1.5">Chọn số thùng bán ra</div>' +
-          '<div class="table-scroll"><table class="w-full text-left"><thead class="text-[11px] text-slate-500"><tr><th>SKU</th><th class="text-right px-2">Khả dụng</th><th class="text-right px-2 hidden sm:table-cell">Đơn giá</th><th class="text-right pl-2">SL thùng</th></tr></thead><tbody>' + skuRows + '</tbody></table></div>' +
-          '<div class="mt-2.5 pt-2 border-t border-slate-200 flex items-center justify-between text-xs"><span>Tổng cộng: <b id="co-total-cases">0</b> thùng</span><span class="text-sm font-extrabold text-emerald-800" id="co-total-vnd">0 ₫</span></div>' +
-        '</div>' +
-
-        buildPodCameraBlockHtml(podRequired) +
-
-        '<div><label class="block text-xs font-semibold text-slate-600 mb-1">Ghi chú đơn hàng</label><input type="text" id="co-note" placeholder="VD: Đã giao tận nơi, trưng bày TC250..." class="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg" /></div>' +
-        '<div class="modal-sticky-footer flex justify-end gap-2"><button type="button" onclick="closeModal()" class="btn-touch px-4 py-2 rounded-lg border border-slate-300 bg-white text-xs font-semibold">Đóng</button><button type="submit" id="co-submit-btn" class="flex-1 sm:flex-initial px-5 py-2.5 rounded-lg bg-[#004D2C] hover:bg-[#1B6B46] text-white text-xs font-bold shadow">Hoàn tất Lên Đơn & Giao Hàng</button></div>' +
-      '</form>';
-      openModal('Lên Đơn & Chụp Ảnh Giao Hàng (Không cần SUP duyệt)', body, 'max-w-2xl');
-      startDeliveryClock();
-      acquireDeliveryGps();
+      showCreateOrderModalWithData(AppState.cache.orderOutlets, AppState.cache.inventory);
     }).catch(function (err) { showToast(err.message, 'error'); });
   };
 
   window.onCreateOrderOutletChange = function (code) {
-    var o = (AppState.cache.outlets || []).find(function (x) { return x.outletCode === code; });
+    var pool = AppState.cache.orderOutlets || AppState.cache.outlets || [];
+    var o = pool.find(function (x) { return x.outletCode === code; });
     if (o) AppState.podState.outletName = o.outletName + ' (' + o.outletCode + ')';
   };
 
@@ -1741,7 +1893,8 @@
     var q = String(kw || '').trim().toLowerCase();
     var sel = document.getElementById('co-outlet');
     if (!sel) return;
-    var list = (AppState.cache.outlets || []).filter(function (o) {
+    var pool = AppState.cache.orderOutlets || AppState.cache.outlets || [];
+    var list = pool.filter(function (o) {
       if (!q) return true;
       return (o.outletCode + ' ' + o.outletName + ' ' + o.address + ' ' + o.routeCode).toLowerCase().indexOf(q) !== -1;
     });
@@ -1818,6 +1971,10 @@
           msg += ' +' + order.kpiActivations.createdCount + ' Mở mới (' + order.kpiActivations.created.map(function (c) { return c.skuCode; }).join(', ') + ')!';
         }
         showToast(msg, 'success');
+        if (order && order.orderId) {
+          AppState.cache.orders = [order].concat((AppState.cache.orders || []).filter(function (x) { return x.orderId !== order.orderId; }));
+          AppState.cache.ordersLoaded = true;
+        }
         loadOrdersView();
       })
       .catch(function (err) { showToast(err.message, 'error'); });
@@ -2333,19 +2490,30 @@
   // ==========================================================================
   // VIEW 3: BÁO CÁO SKU BÁN RA THỊ TRƯỜNG & THEO DÕI ĐƠN LẶP (REORDER - v2)
   // ==========================================================================
-  function loadAnalyticsView() {
+  function loadAnalyticsView(forceRefresh) {
+    var seq = AppState.navSeq;
     var f = AppState.analyticsFilters;
+    var hasWarm = Boolean(!forceRefresh && AppState.cache.skuReport && AppState.cache.reorderReport);
+    if (hasWarm) {
+      renderAnalyticsView();
+      refreshIcons();
+    }
     var calls = [
-      callApi('analytics.skuPerformance', f, { loadingText: 'Đang tổng hợp báo cáo SKU & Reorder...' }),
-      callApi('analytics.salesReorder', f, { silent: true })
+      { action: 'analytics.skuPerformance', data: f },
+      { action: 'analytics.salesReorder', data: f }
     ];
     if (AppState.user.permissions.canViewAllTeam && (!AppState.cache.users || !AppState.cache.users.length)) {
-      calls.push(callApi('users.list', {}, { silent: true }));
+      calls.push({ action: 'users.list', data: {} });
     }
-    Promise.all(calls).then(function (res) {
+    callBatch(calls, {
+      loadingText: 'Đang tổng hợp báo cáo SKU & Reorder...',
+      syncIndicator: hasWarm,
+      forceRefresh: Boolean(forceRefresh)
+    }).then(function (res) {
       AppState.cache.skuReport = res[0];
       AppState.cache.reorderReport = res[1];
       if (res[2]) AppState.cache.users = res[2];
+      if (seq !== AppState.navSeq || AppState.currentView !== 'analytics') return;
       renderAnalyticsView();
       refreshIcons();
     }).catch(function (err) { showToast(err.message, 'error'); });
@@ -2559,13 +2727,24 @@
   // ==========================================================================
   // VIEW 4: TỒN KHO 3 TRẠNG THÁI & QUẢN LÝ DANH MỤC SKU (v2)
   // ==========================================================================
-  function loadInventoryView() {
-    Promise.all([
-      callApi('inventory.list', { includeInactive: AppState.showInactiveSkus }, { loadingText: 'Đang tải tồn kho & danh mục SKU...' }),
-      callApi('inventory.ledger', { skuCode: AppState.ledgerFilterSku, txnType: AppState.ledgerFilterTxn, limit: 120 }, { silent: true })
-    ]).then(function (res) {
+  function loadInventoryView(forceRefresh) {
+    var seq = AppState.navSeq;
+    var hasWarm = Boolean(!forceRefresh && AppState.cache.inventory);
+    if (hasWarm) {
+      renderInventoryView();
+      refreshIcons();
+    }
+    callBatch([
+      { action: 'inventory.list', data: { includeInactive: AppState.showInactiveSkus } },
+      { action: 'inventory.ledger', data: { skuCode: AppState.ledgerFilterSku, txnType: AppState.ledgerFilterTxn, limit: 120 } }
+    ], {
+      loadingText: 'Đang tải tồn kho & danh mục SKU...',
+      syncIndicator: hasWarm,
+      forceRefresh: Boolean(forceRefresh)
+    }).then(function (res) {
       AppState.cache.inventory = res[0];
       AppState.cache.ledger = res[1] || [];
+      if (seq !== AppState.navSeq || AppState.currentView !== 'inventory') return;
       renderInventoryView();
       refreshIcons();
     }).catch(function (err) { showToast(err.message, 'error'); });
@@ -2786,18 +2965,29 @@
   // ==========================================================================
   // VIEW 5: QUẢN LÝ ĐIỂM BÁN (OUTLETS CRUD - v2 - ADMIN & SUPERVISOR)
   // ==========================================================================
-  function loadOutletsView() {
+  function loadOutletsView(forceRefresh) {
+    var seq = AppState.navSeq;
     var f = AppState.outletFilters;
+    var hasWarm = Boolean(!forceRefresh && AppState.cache.outlets && AppState.cache.outlets.length);
+    if (hasWarm) {
+      renderOutletsView();
+      refreshIcons();
+    }
     var calls = [
-      callApi('outlets.search', { query: f.query, salesUserId: f.salesUserId, channel: f.channel, status: f.status, includeInactive: true, limit: 250 }, { loadingText: 'Đang tải danh mục điểm bán...' })
+      { action: 'outlets.search', data: { query: f.query, salesUserId: f.salesUserId, channel: f.channel, status: f.status, includeInactive: true, limit: 250 } }
     ];
     if (!AppState.cache.users || !AppState.cache.users.length) {
-      calls.push(callApi('users.list', {}, { silent: true }));
+      calls.push({ action: 'users.list', data: {} });
     }
-    Promise.all(calls).then(function (res) {
+    callBatch(calls, {
+      loadingText: 'Đang tải danh mục điểm bán...',
+      syncIndicator: hasWarm,
+      forceRefresh: Boolean(forceRefresh)
+    }).then(function (res) {
       AppState.cache.outlets = res[0].items || [];
       AppState.cache.outletsTotalMatched = res[0].totalMatched || 0;
       if (res[1]) AppState.cache.users = res[1];
+      if (seq !== AppState.navSeq || AppState.currentView !== 'outlets') return;
       renderOutletsView();
       refreshIcons();
     }).catch(function (err) { showToast(err.message, 'error'); });
@@ -2899,29 +3089,41 @@
     };
     callApi(isEdit ? 'outlets.update' : 'outlets.create', payload, { loadingText: 'Đang lưu thông tin điểm bán...' })
       .then(function (o) {
+        AppState.cache.orderOutlets = null;
         closeModal();
         showToast((isEdit ? 'Đã cập nhật điểm bán ' : 'Đã thêm điểm bán mới ') + o.outletCode + ' — ' + o.outletName + '!', 'success');
-        loadOutletsView();
+        loadOutletsView(true);
       })
       .catch(function (err) { showToast(err.message, 'error'); });
   };
 
   window.toggleOutletStatus = function (outletCode, newStatus) {
     callApi('outlets.setStatus', { outletCode: outletCode, status: newStatus }, { loadingText: 'Đang cập nhật trạng thái điểm bán...' })
-      .then(function () { showToast('Đã chuyển điểm bán ' + outletCode + ' sang ' + newStatus + '.', 'info'); loadOutletsView(); })
+      .then(function () { AppState.cache.orderOutlets = null; showToast('Đã chuyển điểm bán ' + outletCode + ' sang ' + newStatus + '.', 'info'); loadOutletsView(true); })
       .catch(function (err) { showToast(err.message, 'error'); });
   };
 
   // ==========================================================================
   // VIEW 6: KPI MỞ MỚI 2027 ĐỘNG + NÂNG TRẦN 2027 (STRETCH TARGET)
   // ==========================================================================
-  function loadKpiView() {
-    Promise.all([
-      callApi('kpi.summary', { year: 2027 }, { loadingText: 'Đang tổng hợp KPI Mở mới 2027...' }),
-      callApi('kpi.activations', { limit: 200 }, { silent: true })
-    ]).then(function (res) {
+  function loadKpiView(forceRefresh) {
+    var seq = AppState.navSeq;
+    var hasWarm = Boolean(!forceRefresh && AppState.cache.kpi);
+    if (hasWarm) {
+      renderKpiView();
+      refreshIcons();
+    }
+    callBatch([
+      { action: 'kpi.summary', data: { year: 2027 } },
+      { action: 'kpi.activations', data: { limit: 200 } }
+    ], {
+      loadingText: 'Đang tổng hợp KPI Mở mới 2027...',
+      syncIndicator: hasWarm,
+      forceRefresh: Boolean(forceRefresh)
+    }).then(function (res) {
       AppState.cache.kpi = res[0];
       AppState.cache.activations = res[1] || [];
+      if (seq !== AppState.navSeq || AppState.currentView !== 'kpi') return;
       renderKpiView();
       refreshIcons();
     }).catch(function (err) { showToast(err.message, 'error'); });
@@ -3156,10 +3358,23 @@
   // ==========================================================================
   // VIEW 7: SELL-OUT 4 SP (HỖ TRỢ SKU ĐỘNG & MỞ KỲ THÁNG MỚI)
   // ==========================================================================
-  function loadSellOutView() {
-    callApi('sellout.tracking', { monthKey: AppState.monthKey }, { loadingText: 'Đang tải dữ liệu Sell-Out 4 SP...' })
+  function loadSellOutView(forceRefresh) {
+    var seq = AppState.navSeq;
+    var cached = AppState.cache.sellout;
+    var hasWarm = Boolean(!forceRefresh && cached && cached.monthKey === AppState.monthKey);
+    if (hasWarm) {
+      syncMonthSelector(cached.availableMonths);
+      renderSellOutView(cached);
+      refreshIcons();
+    }
+    callApi('sellout.tracking', { monthKey: AppState.monthKey }, {
+      loadingText: 'Đang tải dữ liệu Sell-Out 4 SP...',
+      syncIndicator: hasWarm,
+      forceRefresh: Boolean(forceRefresh)
+    })
       .then(function (data) {
         AppState.cache.sellout = data;
+        if (seq !== AppState.navSeq || AppState.currentView !== 'sellout') return;
         syncMonthSelector(data.availableMonths);
         renderSellOutView(data);
         refreshIcons();
@@ -3302,13 +3517,24 @@
   // ==========================================================================
   // VIEW 8: CẤU HÌNH & QUẢN TRỊ (ADMIN & SUPERVISOR)
   // ==========================================================================
-  function loadAdminView() {
-    Promise.all([
-      callApi('users.list', {}, { loadingText: 'Đang tải cấu hình & tài khoản...' }),
-      callApi('system.getConfig', {}, { silent: true })
-    ]).then(function (res) {
+  function loadAdminView(forceRefresh) {
+    var seq = AppState.navSeq;
+    var hasWarm = Boolean(!forceRefresh && AppState.cache.sysConfig && AppState.cache.users && AppState.cache.users.length);
+    if (hasWarm) {
+      renderAdminView();
+      refreshIcons();
+    }
+    callBatch([
+      { action: 'users.list', data: {} },
+      { action: 'system.getConfig', data: {} }
+    ], {
+      loadingText: 'Đang tải cấu hình & tài khoản...',
+      syncIndicator: hasWarm,
+      forceRefresh: Boolean(forceRefresh)
+    }).then(function (res) {
       AppState.cache.users = res[0] || [];
       AppState.cache.sysConfig = res[1] || {};
+      if (seq !== AppState.navSeq || AppState.currentView !== 'admin') return;
       renderAdminView();
       refreshIcons();
     }).catch(function (err) { showToast(err.message, 'error'); });
