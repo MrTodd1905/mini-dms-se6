@@ -1,4 +1,6 @@
 /**
- * Cấu hình endpoint Google Apps Script Web App cho bản PWA HTTPS (GitHub Pages).
+ * Cấu hình Backend Production (v3.0 — Supabase Edge Functions + PostgreSQL + Private Storage)
+ * cho bản PWA HTTPS (Add to Home Screen, Camera hiện trường, GPS, Offline Queue).
  */
-window.MINI_DMS_API_URL = 'https://script.google.com/macros/s/AKfycbzpyf1RZgNxyP_5aDS6k_wgrdGZ_LXD-nIJkcB5Z47bPeeVYMustnZyEQyBJHdMvtjV/exec';
+window.MINI_DMS_API_URL = 'https://fsytvwhvcfffaxiadeqx.supabase.co/functions/v1/dms-api';
+window.MINI_DMS_BACKEND = 'supabase';
