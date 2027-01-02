@@ -2,7 +2,7 @@
  * Cache static app shell for instant boot & offline opening;
  * NEVER cache API requests (Supabase Edge Functions / Google Apps Script).
  */
-const CACHE_NAME = 'mini-dms-se6-shell-v3-2';
+const CACHE_NAME = 'mini-dms-se6-shell-v3-3';
 const SHELL_ASSETS = [
   './',
   './index.html',
